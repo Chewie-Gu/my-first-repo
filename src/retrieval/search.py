@@ -8,7 +8,7 @@
 scorer 是排序策略名，当前可选：
     "fts5"      FTS5 内置 bm25()，W1 的基线
     "improved"  W1 改进版：停用词 + 同义词扩展 + 覆盖度优先 + 长度惩罚
-    "my_bm25"   W2 自写标准 BM25（本轮先留空，下一步实现）
+    "my_bm25"   W2 自写标准 BM25：IDF / 词频 / 长度归一化，不调用 FTS5 的 bm25()
 
 返回的每一行是 dict：
     {"chunk_id": 3, "course": "第3章 数组", "page": 18,
@@ -16,10 +16,15 @@ scorer 是排序策略名，当前可选：
 score 为负、越小越相关（各策略保持同一符号约定，方便对比）。
 """
 
+import math
 import re
 import sqlite3
 
 import jieba
+
+# BM25 的两个自由参数，先取文献默认值，W2 之后可以做网格搜索微调
+BM25_K1 = 1.2
+BM25_B = 0.75
 
 # 保留中文、字母、数字，其余符号当分隔符丢掉
 KEEP = re.compile(r"[\u4e00-\u9fffA-Za-z0-9]+")
@@ -97,15 +102,69 @@ def _fts5_search(conn: sqlite3.Connection, query: str, top_k: int = 3) -> list[d
     ]
 
 
+def _idf(df: int, n_docs: int) -> float:
+    """IDF：词越稀有分越高；+1 保证结果非负，避免常见词把分数拉成负数。"""
+    return math.log((n_docs - df + 0.5) / (df + 0.5) + 1)
+
+
+def _tf_component(tf: int, dl: int, avgdl: float) -> float:
+    """词频饱和：同一个词出现 10 次的贡献远小于 1 次的 10 倍；dl 是块长度。"""
+    if tf == 0:
+        return 0.0
+    return tf * (BM25_K1 + 1) / (tf + BM25_K1 * (1 - BM25_B + BM25_B * dl / avgdl))
+
+
+def _load_docs(conn: sqlite3.Connection) -> list[dict]:
+    """把整张虚表的 body 读进内存，切成词表。265 个块的量级，一次性读最省事。"""
+    rows = conn.execute("SELECT chunk_id, course, page, body, raw FROM chunks_fts").fetchall()
+    docs = []
+    for cid, course, page, body, raw in rows:
+        terms = body.split()
+        docs.append(
+            {"chunk_id": cid, "course": course, "page": page, "terms": terms, "dl": len(terms), "text": raw}
+        )
+    return docs
+
+
 @register_scorer("my_bm25")
 def _my_bm25_search(conn: sqlite3.Connection, query: str, top_k: int = 3) -> list[dict]:
-    """W2：自己实现标准 BM25，公式写在这里，不调用 FTS5 的 bm25()。
+    """W2：自己实现标准 BM25，不调用 FTS5 的 bm25()。
 
     IDF  = log((N - df + 0.5) / (df + 0.5) + 1)
     TF   = tf * (k1 + 1) / (tf + k1 * (1 - b + b * dl / avgdl))
     得分 = Σ IDF × TF         k1 = 1.2, b = 0.75
     """
-    raise NotImplementedError("my_bm25 尚未实现：下一步用标准 BM25 公式填充")
+    terms = query_terms(query)
+    if not terms:
+        return []
+
+    docs = _load_docs(conn)
+    if not docs:
+        return []
+    n_docs = len(docs)
+    avgdl = sum(d["dl"] for d in docs) / n_docs
+
+    # df：每个查询词在多少个块里出现过
+    df = {t: sum(1 for d in docs if t in d["terms"]) for t in terms}
+    idf = {t: _idf(df[t], n_docs) for t in terms}
+
+    scored = []
+    for d in docs:
+        total = 0.0
+        for t in terms:
+            if df[t] == 0:
+                continue
+            tf = d["terms"].count(t)
+            total += idf[t] * _tf_component(tf, d["dl"], avgdl)
+        if total > 0:
+            scored.append((total, d))
+
+    # 与其它策略保持同一符号约定：score 为负、越小越相关
+    scored.sort(key=lambda x: x[0], reverse=True)
+    return [
+        {"chunk_id": d["chunk_id"], "course": d["course"], "page": d["page"], "text": d["text"], "score": -total}
+        for total, d in scored[:top_k]
+    ]
 
 
 
