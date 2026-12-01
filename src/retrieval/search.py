@@ -126,36 +126,27 @@ def _load_docs(conn: sqlite3.Connection) -> list[dict]:
     return docs
 
 
-@register_scorer("my_bm25")
-def _my_bm25_search(conn: sqlite3.Connection, query: str, top_k: int = 3) -> list[dict]:
-    """W2：自己实现标准 BM25，不调用 FTS5 的 bm25()。
-
-    IDF  = log((N - df + 0.5) / (df + 0.5) + 1)
-    TF   = tf * (k1 + 1) / (tf + k1 * (1 - b + b * dl / avgdl))
-    得分 = Σ IDF × TF         k1 = 1.2, b = 0.75
-    """
-    terms = query_terms(query)
-    if not terms:
+def _bm25_rank(conn: sqlite3.Connection, weighted: dict[str, float], top_k: int) -> list[dict]:
+    """BM25 打分核心。weighted 是「词 → 权重」：原词 1.0，同义词扩展 0.5。"""
+    if not weighted:
         return []
-
     docs = _load_docs(conn)
     if not docs:
         return []
     n_docs = len(docs)
     avgdl = sum(d["dl"] for d in docs) / n_docs
 
-    # df：每个查询词在多少个块里出现过
-    df = {t: sum(1 for d in docs if t in d["terms"]) for t in terms}
-    idf = {t: _idf(df[t], n_docs) for t in terms}
+    # df：每个词在多少个块里出现过
+    df = {t: sum(1 for d in docs if t in d["terms"]) for t in weighted}
+    idf = {t: _idf(df[t], n_docs) for t in weighted}
 
     scored = []
     for d in docs:
         total = 0.0
-        for t in terms:
+        for t, w in weighted.items():
             if df[t] == 0:
                 continue
-            tf = d["terms"].count(t)
-            total += idf[t] * _tf_component(tf, d["dl"], avgdl)
+            total += w * idf[t] * _tf_component(d["terms"].count(t), d["dl"], avgdl)
         if total > 0:
             scored.append((total, d))
 
@@ -165,6 +156,28 @@ def _my_bm25_search(conn: sqlite3.Connection, query: str, top_k: int = 3) -> lis
         {"chunk_id": d["chunk_id"], "course": d["course"], "page": d["page"], "text": d["text"], "score": -total}
         for total, d in scored[:top_k]
     ]
+
+
+@register_scorer("my_bm25")
+def _my_bm25_search(conn: sqlite3.Connection, query: str, top_k: int = 3) -> list[dict]:
+    """W2：标准 BM25，只用查询词本身，不做任何扩展。
+
+    IDF  = log((N - df + 0.5) / (df + 0.5) + 1)
+    TF   = tf * (k1 + 1) / (tf + k1 * (1 - b + b * dl / avgdl))
+    得分 = Σ IDF × TF         k1 = 1.2, b = 0.75
+    """
+    return _bm25_rank(conn, {t: 1.0 for t in query_terms(query)}, top_k)
+
+
+@register_scorer("my_bm25_syn")
+def _my_bm25_syn_search(conn: sqlite3.Connection, query: str, top_k: int = 3) -> list[dict]:
+    """标准 BM25 + 同义词扩展：扩展词按 0.5 权重参与，专治「学生用词 ≠ 课件用词」。"""
+    terms = query_terms(query)
+    weighted: dict[str, float] = {t: 1.0 for t in terms}
+    for t in terms:
+        for syn in SYNONYMS.get(t, []):
+            weighted.setdefault(syn, SYN_WEIGHT)
+    return _bm25_rank(conn, weighted, top_k)
 
 
 
