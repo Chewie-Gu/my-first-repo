@@ -1,14 +1,19 @@
-"""检索模块：中文分词 + FTS5 虚表 + bm25 排序。
+"""检索模块：中文分词 + FTS5 虚表 + 可插拔排序。
 
 给 B 的后端和 C 的前端调用，接口只有三个：
     conn = init_index()          # 建表（真实场景传 db 文件路径）
     add_chunks(conn, chunks)     # 灌入课件片段
-    rows = search(conn, "数组越界会怎样", top_k=3)
+    rows = search(conn, "数组越界会怎样", top_k=3, scorer="fts5")
+
+scorer 是排序策略名，当前可选：
+    "fts5"      FTS5 内置 bm25()，W1 的基线
+    "improved"  W1 改进版：停用词 + 同义词扩展 + 覆盖度优先 + 长度惩罚
+    "my_bm25"   W2 自写标准 BM25（本轮先留空，下一步实现）
 
 返回的每一行是 dict：
     {"chunk_id": 3, "course": "第3章 数组", "page": 18,
      "text": "访问越界下标不会报错……", "score": -2.081}
-score 是 bm25 分数，负数，越小越相关。
+score 为负、越小越相关（各策略保持同一符号约定，方便对比）。
 """
 
 import re
@@ -18,6 +23,19 @@ import jieba
 
 # 保留中文、字母、数字，其余符号当分隔符丢掉
 KEEP = re.compile(r"[\u4e00-\u9fffA-Za-z0-9]+")
+
+# 排序策略注册表：加一种新算法 = 写一个函数 + 挂一个 @register_scorer("名字")，
+# 调用方只改 scorer 参数，不用碰其它代码。对比实验就是在这里换名字。
+SCORERS: dict[str, callable] = {}
+
+
+def register_scorer(name: str):
+    def deco(fn):
+        SCORERS[name] = fn
+        return fn
+
+    return deco
+
 
 
 def tokenize(text: str) -> str:
@@ -51,8 +69,16 @@ def add_chunks(conn: sqlite3.Connection, chunks) -> None:
     conn.commit()
 
 
-def search(conn: sqlite3.Connection, query: str, top_k: int = 3) -> list[dict]:
-    """查询也走同一套分词，多个词之间用 OR，再靠 bm25 排序取前 top_k。"""
+def search(conn: sqlite3.Connection, query: str, top_k: int = 3, scorer: str = "fts5") -> list[dict]:
+    """统一入口：按 scorer 选择排序策略，返回结构与各策略一致。"""
+    if scorer not in SCORERS:
+        raise ValueError(f"未知 scorer：{scorer}，可选：{', '.join(SCORERS)}")
+    return SCORERS[scorer](conn, query, top_k)
+
+
+@register_scorer("fts5")
+def _fts5_search(conn: sqlite3.Connection, query: str, top_k: int = 3) -> list[dict]:
+    """W1 基线：查询也走同一套分词，多个词之间用 OR，再靠 bm25 排序取前 top_k。"""
     terms = tokenize(query).split()
     if not terms:
         return []
@@ -69,6 +95,18 @@ def search(conn: sqlite3.Connection, query: str, top_k: int = 3) -> list[dict]:
         {"chunk_id": cid, "course": course, "page": page, "text": raw, "score": score}
         for cid, course, page, raw, score in rows
     ]
+
+
+@register_scorer("my_bm25")
+def _my_bm25_search(conn: sqlite3.Connection, query: str, top_k: int = 3) -> list[dict]:
+    """W2：自己实现标准 BM25，公式写在这里，不调用 FTS5 的 bm25()。
+
+    IDF  = log((N - df + 0.5) / (df + 0.5) + 1)
+    TF   = tf * (k1 + 1) / (tf + k1 * (1 - b + b * dl / avgdl))
+    得分 = Σ IDF × TF         k1 = 1.2, b = 0.75
+    """
+    raise NotImplementedError("my_bm25 尚未实现：下一步用标准 BM25 公式填充")
+
 
 
 # ── 改进版：停用词 + 覆盖度 + 长度归一化 ──────────────────────────
@@ -110,8 +148,9 @@ def query_terms(query: str) -> list[str]:
     return [t for t in tokens if t not in STOPWORDS and not (len(t) == 1 and t.isascii())]
 
 
+@register_scorer("improved")
 def search_improved(conn: sqlite3.Connection, query: str, top_k: int = 3) -> list[dict]:
-    """覆盖度为主、bm25/页长 为辅的排序。返回结构与 search() 完全一致，可直接替换。"""
+    """W1 改进版：覆盖度为主、bm25/页长 为辅。返回结构与 search() 完全一致。"""
     terms = query_terms(query)
     if not terms:
         return []
@@ -166,11 +205,17 @@ SAMPLE_CHUNKS = [
 if __name__ == "__main__":
     opts = [r[0] for r in sqlite3.connect(":memory:").execute("pragma compile_options")]
     print("FTS5 可用:", any("ENABLE_FTS5" in o for o in opts))
+    print("已注册的排序策略:", ", ".join(SCORERS))
 
     conn = init_index()
     add_chunks(conn, SAMPLE_CHUNKS)
     for q in ["数组越界会怎样", "指针和数组的关系", "函数里改了参数为什么不生效"]:
         print(f"\n查询：{q}")
-        for hit in search(conn, q):
-            print(f"  #{hit['chunk_id']} {hit['course']} 第{hit['page']}页 "
-                  f"bm25={hit['score']:.3f}  {hit['text'][:20]}")
+        for name in ("fts5", "improved"):
+            hits = search(conn, q, scorer=name)
+            top = hits[0] if hits else None
+            if top:
+                print(f"  [{name:8}] #{top['chunk_id']} {top['course']} "
+                      f"第{top['page']}页  {top['text'][:18]}")
+            else:
+                print(f"  [{name:8}] 无结果")
