@@ -11,7 +11,7 @@ scorer 是排序策略名，当前可选：
     "my_bm25"   W2 自写标准 BM25：IDF / 词频 / 长度归一化，不调用 FTS5 的 bm25()
 
 返回的每一行是 dict：
-    {"chunk_id": 3, "course": "第3章 数组", "page": 18,
+    {"chunk_id": 3, "course": "第3章 数组", "slide_no": 18,
      "text": "访问越界下标不会报错……", "score": -2.081}
 score 为负、越小越相关（各策略保持同一符号约定，方便对比）。
 """
@@ -56,7 +56,7 @@ def init_index(db_path: str = ":memory:") -> sqlite3.Connection:
         CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
             chunk_id UNINDEXED,
             course,
-            page     UNINDEXED,
+            slide_no UNINDEXED,
             body,
             raw      UNINDEXED
         )
@@ -66,10 +66,10 @@ def init_index(db_path: str = ":memory:") -> sqlite3.Connection:
 
 
 def add_chunks(conn: sqlite3.Connection, chunks) -> None:
-    """chunks 为 [(chunk_id, course, page, text), ...]，text 是原始中文，这里负责分词。"""
+    """chunks 为 [(chunk_id, course, slide_no, text), ...]，text 是原始中文，这里负责分词。"""
     conn.executemany(
-        "INSERT INTO chunks_fts (chunk_id, course, page, body, raw) VALUES (?, ?, ?, ?, ?)",
-        [(cid, course, page, tokenize(text), text) for cid, course, page, text in chunks],
+        "INSERT INTO chunks_fts (chunk_id, course, slide_no, body, raw) VALUES (?, ?, ?, ?, ?)",
+        [(cid, course, slide_no, tokenize(text), text) for cid, course, slide_no, text in chunks],
     )
     conn.commit()
 
@@ -89,7 +89,7 @@ def _fts5_search(conn: sqlite3.Connection, query: str, top_k: int = 3) -> list[d
         return []
     match_expr = " OR ".join(terms)
     sql = """
-        SELECT chunk_id, course, page, raw, bm25(chunks_fts) AS score
+        SELECT chunk_id, course, slide_no, raw, bm25(chunks_fts) AS score
         FROM chunks_fts
         WHERE chunks_fts MATCH ?
         ORDER BY score
@@ -97,8 +97,8 @@ def _fts5_search(conn: sqlite3.Connection, query: str, top_k: int = 3) -> list[d
     """
     rows = conn.execute(sql, (match_expr, top_k)).fetchall()
     return [
-        {"chunk_id": cid, "course": course, "page": page, "text": raw, "score": score}
-        for cid, course, page, raw, score in rows
+        {"chunk_id": cid, "course": course, "slide_no": slide_no, "text": raw, "score": score}
+        for cid, course, slide_no, raw, score in rows
     ]
 
 
@@ -116,12 +116,12 @@ def _tf_component(tf: int, dl: int, avgdl: float) -> float:
 
 def _load_docs(conn: sqlite3.Connection) -> list[dict]:
     """把整张虚表的 body 读进内存，切成词表。265 个块的量级，一次性读最省事。"""
-    rows = conn.execute("SELECT chunk_id, course, page, body, raw FROM chunks_fts").fetchall()
+    rows = conn.execute("SELECT chunk_id, course, slide_no, body, raw FROM chunks_fts").fetchall()
     docs = []
-    for cid, course, page, body, raw in rows:
+    for cid, course, slide_no, body, raw in rows:
         terms = body.split()
         docs.append(
-            {"chunk_id": cid, "course": course, "page": page, "terms": terms, "dl": len(terms), "text": raw}
+            {"chunk_id": cid, "course": course, "slide_no": slide_no, "terms": terms, "dl": len(terms), "text": raw}
         )
     return docs
 
@@ -153,7 +153,7 @@ def _bm25_rank(conn: sqlite3.Connection, weighted: dict[str, float], top_k: int)
     # 与其它策略保持同一符号约定：score 为负、越小越相关
     scored.sort(key=lambda x: x[0], reverse=True)
     return [
-        {"chunk_id": d["chunk_id"], "course": d["course"], "page": d["page"], "text": d["text"], "score": -total}
+        {"chunk_id": d["chunk_id"], "course": d["course"], "slide_no": d["slide_no"], "text": d["text"], "score": -total}
         for total, d in scored[:top_k]
     ]
 
@@ -238,7 +238,7 @@ def search_improved(conn: sqlite3.Connection, query: str, top_k: int = 3) -> lis
 
     # 先多取候选（上限 80），再在内存里重排
     sql = """
-        SELECT chunk_id, course, page, raw, body, bm25(chunks_fts) AS score
+        SELECT chunk_id, course, slide_no, raw, body, bm25(chunks_fts) AS score
         FROM chunks_fts
         WHERE chunks_fts MATCH ?
         ORDER BY score
@@ -247,17 +247,17 @@ def search_improved(conn: sqlite3.Connection, query: str, top_k: int = 3) -> lis
     rows = conn.execute(sql, (" OR ".join(match_terms),)).fetchall()
 
     ranked = []
-    for chunk_id, course, page, raw, body, bm25_score in rows:
+    for chunk_id, course, slide_no, raw, body, bm25_score in rows:
         body_terms = set(body.split())
         coverage = sum(w for t, w in weighted.items() if t in body_terms) / total_weight
         length_penalty = max(len(body_terms), 1) ** 0.5
         bonus = -bm25_score / length_penalty    # bm25 是负数，取反后越大越相关
-        ranked.append((coverage + 0.1 * bonus, chunk_id, course, page, raw, bm25_score))
+        ranked.append((coverage + 0.1 * bonus, chunk_id, course, slide_no, raw, bm25_score))
 
     ranked.sort(key=lambda x: x[0], reverse=True)
     return [
-        {"chunk_id": cid, "course": course, "page": page, "text": raw, "score": bm}
-        for _, cid, course, page, raw, bm in ranked[:top_k]
+        {"chunk_id": cid, "course": course, "slide_no": slide_no, "text": raw, "score": bm}
+        for _, cid, course, slide_no, raw, bm in ranked[:top_k]
     ]
 
 
@@ -288,6 +288,6 @@ if __name__ == "__main__":
             top = hits[0] if hits else None
             if top:
                 print(f"  [{name:8}] #{top['chunk_id']} {top['course']} "
-                      f"第{top['page']}页  {top['text'][:18]}")
+                      f"第{top['slide_no']}页  {top['text'][:18]}")
             else:
                 print(f"  [{name:8}] 无结果")

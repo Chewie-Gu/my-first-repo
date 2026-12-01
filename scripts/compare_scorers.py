@@ -37,7 +37,7 @@ REASONS = {
 
 def rank_of(hits, refs: set[str]) -> int | str:
     for i, h in enumerate(hits, 1):
-        if f"{h['course']}-{h['page']}" in refs:
+        if f"{h['course']}-{h['slide_no']}" in refs:
             return i
     return "未召回"
 
@@ -59,7 +59,7 @@ def main() -> None:
             hits = search(conn, q[1], 10, scorer=scorer)
             r = rank_of(hits, refs)
             ranks[name] = r
-            if r == 1 and hits and f"{hits[0]['course']}-{hits[0]['page']}" == primary:
+            if r == 1 and hits and f"{hits[0]['course']}-{hits[0]['slide_no']}" == primary:
                 summary[name][0] += 1
             if r == 1:
                 summary[name][1] += 1
