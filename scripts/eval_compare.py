@@ -55,7 +55,7 @@ def hit_stats(fn, conn, questions):
         refs = {f"{chapter}-{p}" for p in pages.split("/")}
         primary = f"{chapter}-{pages.split('/')[0]}"
         hits = fn(conn, q[1], 3)
-        locs = [f"{h['course']}-{h['page']}" for h in hits]
+        locs = [f"{h['course']}-{h['slide_no']}" for h in hits]
         if locs and locs[0] == primary:
             strict1 += 1
         if locs and locs[0] in refs:
@@ -91,9 +91,9 @@ def main() -> None:
         refs = ref_pages(q[2])
         a = search(conn, q[1], 3)
         b = search_improved(conn, q[1], 3)
-        la = f"{a[0]['course']}-{a[0]['page']}" if a else "无"
-        lb = f"{b[0]['course']}-{b[0]['page']}" if b else "无"
-        in3 = "是" if refs & {f"{h['course']}-{h['page']}" for h in b} else "否"
+        la = f"{a[0]['course']}-{a[0]['slide_no']}" if a else "无"
+        lb = f"{b[0]['course']}-{b[0]['slide_no']}" if b else "无"
+        in3 = "是" if refs & {f"{h['course']}-{h['slide_no']}" for h in b} else "否"
         print(f"{q[0]:>2} | {q[2]:>14} | {la:>10} | {lb:>10} | {in3}")
 
 
