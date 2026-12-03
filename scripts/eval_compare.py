@@ -1,42 +1,29 @@
 """对比基线 search() 与改进版 search_improved() 在同一份课件、同一套题上的命中率。
 
+评测索引与产品索引必须同源：直接复用 backend/parser.py，
+否则「评测用的块」和「/upload 入库的块」不是同一批数据，数字对不上。
+
 运行：
     python scripts/eval_compare.py
 """
 
 import csv
-import re
 import sys
 from pathlib import Path
-
-from pptx import Presentation
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from backend.parser import parse_pptx  # noqa: E402
 from retrieval.search import add_chunks, init_index, search, search_improved  # noqa: E402
 
 
-def slide_text(slide) -> str:
-    parts = []
-    for shape in slide.shapes:
-        if shape.has_text_frame and shape.text_frame.text.strip():
-            parts.append(shape.text_frame.text.strip())
-        if getattr(shape, "has_table", False):
-            for row in shape.table.rows:
-                cells = [c.text.strip() for c in row.cells]
-                if any(cells):
-                    parts.append(" | ".join(cells))
-    return "\n".join(parts)
-
-
 def build_chunks():
+    """[(chunk_id, course, slide_no, text)]，规则与 /upload 完全一致（含备注）。"""
     chunks = []
     for path in sorted((ROOT / "testPPT").glob("*.pptx")):
-        for i, slide in enumerate(Presentation(str(path)).slides, 1):
-            text = slide_text(slide)
-            if len(text) >= 10:
-                chunks.append((len(chunks) + 1, path.stem, i, text))
+        for p in parse_pptx(path):
+            chunks.append((len(chunks) + 1, p["course"], p["slide_no"], p["text"]))
     return chunks
 
 
