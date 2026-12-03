@@ -15,6 +15,7 @@ env/
 *.sqlite3
 data/raw/
 data/index/
+data/upload/
 *.log
 
 # 课件原件（体积大、含版权，本地自用，不进仓库）
