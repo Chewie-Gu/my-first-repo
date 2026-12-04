@@ -5,8 +5,8 @@
     # 默认 http://127.0.0.1:8000
 
 两个接口：
-    POST /upload   multipart，字段名 file，收 .pptx / .pdf → 解析入库
-    POST /tutor    JSON {"question": "...", "session_id": "可选"} → 答案 + 引用页码
+    POST /upload   multipart，字段名 file，收 .pptx / .pdf / .json → 解析入库
+    POST /tutor    JSON {"question": "...", "session_id": "可选"} → 答案 + 引用页码/时间戳
 
 C 的前端直接调这两个；返回结构见 docs/字段清单.md 第三节。
 """
@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from flask import Flask, jsonify, request  # noqa: E402
 
-from backend import config, db, index, parser, turn_log  # noqa: E402
+from backend import config, db, index, turn_log  # noqa: E402
 from backend.answer import build_answer  # noqa: E402
 from retrieval.search import SCORERS, search  # noqa: E402
 
@@ -65,8 +65,8 @@ def upload():
     if f is None or not f.filename:
         return jsonify({"ok": False, "error": "缺少文件，字段名应为 file"}), 400
     name = Path(f.filename).name
-    if Path(name).suffix.lower() not in parser.SUPPORTED_SUFFIXES:
-        return jsonify({"ok": False, "error": "只支持 .pptx 和 .pdf（老格式 .ppt 请先另存为 pptx）"}), 400
+    if Path(name).suffix.lower() not in index.SUPPORTED_SUFFIXES:
+        return jsonify({"ok": False, "error": "只支持 .pptx / .pdf / .json（.json 为语音笔记转写文件）"}), 400
 
     config.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     saved = config.UPLOAD_DIR / name
@@ -104,7 +104,8 @@ def tutor():
     started = time.perf_counter()
     conn = _conn()
     hits = search(conn, question, top_k=top_k, scorer=scorer)
-    result = build_answer(question, hits)
+    meta = index.chunk_meta(conn, [h["chunk_id"] for h in hits])
+    result = build_answer(question, hits, meta)
     elapsed_ms = int((time.perf_counter() - started) * 1000)
 
     session_id = turn_log.ensure_session(conn, payload.get("session_id"))

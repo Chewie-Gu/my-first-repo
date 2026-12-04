@@ -1,4 +1,4 @@
-"""第 2 步：建索引。课件（pptx / pdf）→ chunk 表 + chunks_fts 虚表。
+"""第 2 步：建索引。课件（pptx / pdf）与语音笔记（json）→ chunk 表 + chunks_fts 虚表。
 
 分词只走 retrieval.search.tokenize 一处实现，避免入库和检索用两套切法。
 同一门课重复上传时先清空旧数据，保证"库里只有一份该课索引"。
@@ -8,8 +8,11 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
+from backend.importer import parse_voice_note
 from backend.parser import parse_any
 from retrieval.search import add_chunks, tokenize
+
+SUPPORTED_SUFFIXES = {".pptx", ".pdf", ".json"}
 
 
 def _now() -> str:
@@ -41,13 +44,13 @@ def _existing_filenames(conn: sqlite3.Connection, course: str) -> list[str]:
 
 
 def index_file(conn: sqlite3.Connection, path: str | Path) -> dict:
-    """解析并入库一份课件（.pptx / .pdf），返回入库统计。
+    """解析并入库一份课件（.pptx / .pdf）或语音笔记（.json），返回入库统计。
 
     同一 course 名重复上传时按"后到覆盖先到"处理（同名不同格式也覆盖），
     返回里的 replaced 列出被替换掉的原文件名，供前端提示。
     """
     path = Path(path)
-    pages = parse_any(path)
+    pages = parse_voice_note(path) if path.suffix.lower() == ".json" else parse_any(path)
     if not pages:
         raise ValueError(
             f"{path.name} 没有可入库的文本页"
@@ -73,9 +76,19 @@ def index_file(conn: sqlite3.Connection, path: str | Path) -> dict:
     fts_rows = []
     for p in pages:
         cur = conn.execute(
-            "INSERT INTO chunk (courseware_id, course, slide_no, title, raw_text, tokenized)"
-            " VALUES (?, ?, ?, ?, ?, ?)",
-            (courseware_id, course, p["slide_no"], p["title"], p["text"], tokenize(p["text"])),
+            "INSERT INTO chunk"
+            " (courseware_id, course, slide_no, title, raw_text, tokenized, source_type, start_ms)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                courseware_id,
+                course,
+                p["slide_no"],
+                p["title"],
+                p["text"],
+                tokenize(p["text"]),
+                p.get("source_type", "slide"),
+                p.get("start_ms"),
+            ),
         )
         fts_rows.append((cur.lastrowid, course, p["slide_no"], p["text"]))
 
@@ -88,15 +101,36 @@ def index_file(conn: sqlite3.Connection, path: str | Path) -> dict:
         "filename": path.name,
         "pages": len(pages),
         "chunks": len(fts_rows),
+        "source_type": pages[0].get("source_type", "slide"),
         "courseware_id": courseware_id,
         "replaced": replaced,
     }
 
 
+def chunk_meta(conn: sqlite3.Connection, chunk_ids: list[int]) -> dict[int, dict]:
+    """按 chunk_id 取来源信息，供 /tutor 生成「第3讲 12:35」这类引用。"""
+    if not chunk_ids:
+        return {}
+    marks = ",".join("?" * len(chunk_ids))
+    rows = conn.execute(
+        f"SELECT chunk_id, course, slide_no, source_type, start_ms FROM chunk WHERE chunk_id IN ({marks})",
+        chunk_ids,
+    ).fetchall()
+    return {
+        r["chunk_id"]: {
+            "course": r["course"],
+            "slide_no": r["slide_no"],
+            "source_type": r["source_type"],
+            "start_ms": r["start_ms"],
+        }
+        for r in rows
+    }
+
+
 def index_dir(conn: sqlite3.Connection, folder: str | Path) -> list[dict]:
-    """把一个目录下的 .pptx / .pdf 全部入库，按文件名排序。"""
+    """把一个目录下的 .pptx / .pdf / .json 全部入库，按文件名排序。"""
     folder = Path(folder)
-    files = sorted(list(folder.glob("*.pptx")) + list(folder.glob("*.pdf")))
+    files = sorted(p for suffix in SUPPORTED_SUFFIXES for p in folder.glob(f"*{suffix}"))
     return [index_file(conn, p) for p in files]
 
 
