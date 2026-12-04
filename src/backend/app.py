@@ -80,7 +80,13 @@ def upload():
         return jsonify({"ok": False, "error": f"解析失败：{exc}"}), 400
     s = index.stats(conn)
     conn.close()
-    return jsonify({"ok": True, **info, "total_chunks": s["chunks"]})
+    payload = {"ok": True, **info, "total_chunks": s["chunks"]}
+    if info["replaced"]:
+        payload["message"] = (
+            f"已覆盖同名课程的旧索引：{'、'.join(info['replaced'])}"
+            "（同一课程名下只保留一份索引）"
+        )
+    return jsonify(payload)
 
 
 @app.post("/tutor")

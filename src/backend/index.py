@@ -29,8 +29,23 @@ def reset_course(conn: sqlite3.Connection, course: str) -> None:
     conn.commit()
 
 
+def _existing_filenames(conn: sqlite3.Connection, course: str) -> list[str]:
+    """该 course 名下已入库的课件文件名，用于告知调用方"哪些被覆盖了"。"""
+    rows = conn.execute(
+        "SELECT cw.filename FROM courseware cw"
+        " JOIN course c ON c.course_id = cw.course_id"
+        " WHERE c.name = ?",
+        (course,),
+    ).fetchall()
+    return [r["filename"] for r in rows]
+
+
 def index_file(conn: sqlite3.Connection, path: str | Path) -> dict:
-    """解析并入库一份课件（.pptx / .pdf），返回入库统计。"""
+    """解析并入库一份课件（.pptx / .pdf），返回入库统计。
+
+    同一 course 名重复上传时按"后到覆盖先到"处理（同名不同格式也覆盖），
+    返回里的 replaced 列出被替换掉的原文件名，供前端提示。
+    """
     path = Path(path)
     pages = parse_any(path)
     if not pages:
@@ -40,6 +55,7 @@ def index_file(conn: sqlite3.Connection, path: str | Path) -> dict:
         )
 
     course = pages[0]["course"]
+    replaced = _existing_filenames(conn, course)
     reset_course(conn, course)
 
     cur = conn.execute(
@@ -73,6 +89,7 @@ def index_file(conn: sqlite3.Connection, path: str | Path) -> dict:
         "pages": len(pages),
         "chunks": len(fts_rows),
         "courseware_id": courseware_id,
+        "replaced": replaced,
     }
 
 
