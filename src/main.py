@@ -9,10 +9,13 @@
 
 import os
 import sqlite3
+from pathlib import Path
 
 from dotenv import load_dotenv
 
-# 调用链占位：按顺序由不同人实现，先冻结顺序，避免各自改接口
+ROOT = Path(__file__).resolve().parents[1]
+
+# 调用链：按顺序由不同人实现，先冻结顺序，避免各自改接口
 CALL_CHAIN = [
     ("1. 解析课件", "backend/parser.py", "B"),
     ("2. 建索引", "backend/index.py", "B"),
@@ -43,11 +46,12 @@ def main() -> None:
     print("AI 学习助手（追问式）· 最小入口\n")
     check_env()
 
-    print("\n调用链（当前只有占位，没有实现）：")
+    print("\n调用链（✓ 已实现 / — 待 A 的 W3 补）：")
     for step, module, owner in CALL_CHAIN:
-        print(f"  {step:<12} {module:<24} 负责人 {owner}")
+        mark = "✓" if (ROOT / "src" / module).exists() else "—"
+        print(f"  {mark} {step:<12} {module:<24} 负责人 {owner}")
 
-    print("\n下一步：跑 python src/retrieval/fts5_demo.py 验证检索通路。")
+    print("\n下一步：python scripts/init_db.py --index testPPT  然后 python src/backend/app.py")
 
 
 if __name__ == "__main__":

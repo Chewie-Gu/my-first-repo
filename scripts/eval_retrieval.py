@@ -78,7 +78,7 @@ def main() -> None:
         hits = search(conn, q[1], top_k=3)
         if not hits:
             empty += 1
-        cand = [f"{h['course']}-第{h['page']}页：{h['text'][:28].replace(chr(10), ' ')}"
+        cand = [f"{h['course']}-第{h['slide_no']}页：{h['text'][:28].replace(chr(10), ' ')}"
                 for h in hits]
         cand += [""] * (3 - len(cand))
         rows.append([q[0], q[1], *cand])

@@ -1,0 +1,93 @@
+"""第 2 步：建索引。PPTX → chunk 表 + chunks_fts 虚表。
+
+分词只走 retrieval.search.tokenize 一处实现，避免入库和检索用两套切法。
+同一门课重复上传时先清空旧数据，保证"库里只有一份该课索引"。
+"""
+
+import sqlite3
+from datetime import datetime
+from pathlib import Path
+
+from backend.parser import parse_pptx
+from retrieval.search import add_chunks, tokenize
+
+
+def _now() -> str:
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def reset_course(conn: sqlite3.Connection, course: str) -> None:
+    """清空某门课的全部索引（FTS 虚表 + chunk + courseware + course 本身）。"""
+    conn.execute("DELETE FROM chunks_fts WHERE course = ?", (course,))
+    conn.execute("DELETE FROM chunk WHERE course = ?", (course,))
+    rows = conn.execute(
+        "SELECT course_id FROM course WHERE name = ?", (course,)
+    ).fetchall()
+    for r in rows:
+        conn.execute("DELETE FROM courseware WHERE course_id = ?", (r["course_id"],))
+        conn.execute("DELETE FROM course WHERE course_id = ?", (r["course_id"],))
+    conn.commit()
+
+
+def index_pptx(conn: sqlite3.Connection, path: str | Path) -> dict:
+    """解析并入库一份课件，返回入库统计。"""
+    path = Path(path)
+    pages = parse_pptx(path)
+    if not pages:
+        raise ValueError(f"{path.name} 没有可入库的文本页")
+
+    course = pages[0]["course"]
+    reset_course(conn, course)
+
+    cur = conn.execute(
+        "INSERT INTO course (name, created_at) VALUES (?, ?)", (course, _now())
+    )
+    course_id = cur.lastrowid
+
+    cur = conn.execute(
+        "INSERT INTO courseware (course_id, filename, page_count, chunk_count, uploaded_at)"
+        " VALUES (?, ?, ?, ?, ?)",
+        (course_id, path.name, len(pages), len(pages), _now()),
+    )
+    courseware_id = cur.lastrowid
+
+    fts_rows = []
+    for p in pages:
+        cur = conn.execute(
+            "INSERT INTO chunk (courseware_id, course, slide_no, title, raw_text, tokenized)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (courseware_id, course, p["slide_no"], p["title"], p["text"], tokenize(p["text"])),
+        )
+        fts_rows.append((cur.lastrowid, course, p["slide_no"], p["text"]))
+
+    # 分词与写入 FTS 由 A 的接口负责，这里只给原始文本
+    add_chunks(conn, fts_rows)
+    conn.commit()
+
+    return {
+        "course": course,
+        "filename": path.name,
+        "pages": len(pages),
+        "chunks": len(fts_rows),
+        "courseware_id": courseware_id,
+    }
+
+
+def index_dir(conn: sqlite3.Connection, folder: str | Path) -> list[dict]:
+    """把一个目录下的 .pptx 全部入库，按文件名排序。"""
+    folder = Path(folder)
+    return [index_pptx(conn, p) for p in sorted(folder.glob("*.pptx"))]
+
+
+def stats(conn: sqlite3.Connection) -> dict:
+    def count(table: str) -> int:
+        return conn.execute(f"SELECT COUNT(*) AS n FROM {table}").fetchone()["n"]
+
+    return {
+        "courses": count("course"),
+        "courseware": count("courseware"),
+        "chunks": count("chunk"),
+        "sessions": count("session"),
+        "turns": count("turn"),
+        "fts_rows": count("chunks_fts"),
+    }
