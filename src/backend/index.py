@@ -1,4 +1,4 @@
-"""第 2 步：建索引。PPTX → chunk 表 + chunks_fts 虚表。
+"""第 2 步：建索引。课件（pptx / pdf）→ chunk 表 + chunks_fts 虚表。
 
 分词只走 retrieval.search.tokenize 一处实现，避免入库和检索用两套切法。
 同一门课重复上传时先清空旧数据，保证"库里只有一份该课索引"。
@@ -8,7 +8,7 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
-from backend.parser import parse_pptx
+from backend.parser import parse_any
 from retrieval.search import add_chunks, tokenize
 
 
@@ -29,10 +29,10 @@ def reset_course(conn: sqlite3.Connection, course: str) -> None:
     conn.commit()
 
 
-def index_pptx(conn: sqlite3.Connection, path: str | Path) -> dict:
-    """解析并入库一份课件，返回入库统计。"""
+def index_file(conn: sqlite3.Connection, path: str | Path) -> dict:
+    """解析并入库一份课件（.pptx / .pdf），返回入库统计。"""
     path = Path(path)
-    pages = parse_pptx(path)
+    pages = parse_any(path)
     if not pages:
         raise ValueError(f"{path.name} 没有可入库的文本页")
 
@@ -74,9 +74,10 @@ def index_pptx(conn: sqlite3.Connection, path: str | Path) -> dict:
 
 
 def index_dir(conn: sqlite3.Connection, folder: str | Path) -> list[dict]:
-    """把一个目录下的 .pptx 全部入库，按文件名排序。"""
+    """把一个目录下的 .pptx / .pdf 全部入库，按文件名排序。"""
     folder = Path(folder)
-    return [index_pptx(conn, p) for p in sorted(folder.glob("*.pptx"))]
+    files = sorted(list(folder.glob("*.pptx")) + list(folder.glob("*.pdf")))
+    return [index_file(conn, p) for p in files]
 
 
 def stats(conn: sqlite3.Connection) -> dict:
