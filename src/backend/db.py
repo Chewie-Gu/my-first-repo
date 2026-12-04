@@ -1,6 +1,6 @@
 """建库与连接：五张业务表 + 一张 FTS5 虚表。
 
-schema 版本：v1（W2 冻结，之后只加字段、不改已有字段）。
+schema 版本：v1.1（在 v1 基础上给 chunk 加 source_type / start_ms，只加不改）。
 字段含义见 docs/字段清单.md，切块规则见 docs/切块方案.md。
 """
 
@@ -9,7 +9,7 @@ from pathlib import Path
 
 from backend.config import db_path
 
-SCHEMA_VERSION = "v1"
+SCHEMA_VERSION = "v1.1"
 
 SCHEMA_SQL = """
 -- 1. 课程
@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS courseware (
     uploaded_at   TEXT NOT NULL
 );
 
--- 3. 文本块（一页一块）
+-- 3. 文本块（一页一块；语音笔记按合并后的段落一块）
 CREATE TABLE IF NOT EXISTS chunk (
     chunk_id      INTEGER PRIMARY KEY AUTOINCREMENT,
     courseware_id INTEGER NOT NULL REFERENCES courseware(courseware_id) ON DELETE CASCADE,
@@ -37,7 +37,9 @@ CREATE TABLE IF NOT EXISTS chunk (
     slide_no      INTEGER NOT NULL,
     title         TEXT,
     raw_text      TEXT NOT NULL,
-    tokenized     TEXT NOT NULL
+    tokenized     TEXT NOT NULL,
+    source_type   TEXT NOT NULL DEFAULT 'slide',
+    start_ms      INTEGER
 );
 
 -- 4. 会话（一次提问进入一个会话，多轮追问共用）
@@ -91,10 +93,20 @@ def connect(path: str | Path | None = None) -> sqlite3.Connection:
     return conn
 
 
+def _ensure_columns(conn: sqlite3.Connection) -> None:
+    """老库升级：v1 的 chunk 表没有 source_type / start_ms，按需补列（只加不改）。"""
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(chunk)")}
+    if "source_type" not in cols:
+        conn.execute("ALTER TABLE chunk ADD COLUMN source_type TEXT NOT NULL DEFAULT 'slide'")
+    if "start_ms" not in cols:
+        conn.execute("ALTER TABLE chunk ADD COLUMN start_ms INTEGER")
+
+
 def init_db(path: str | Path | None = None) -> sqlite3.Connection:
     """建表（幂等），返回已建好 schema 的连接。"""
     conn = connect(path)
     conn.executescript(SCHEMA_SQL)
+    _ensure_columns(conn)
     conn.commit()
     return conn
 
