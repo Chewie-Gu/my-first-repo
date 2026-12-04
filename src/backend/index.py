@@ -34,7 +34,10 @@ def index_file(conn: sqlite3.Connection, path: str | Path) -> dict:
     path = Path(path)
     pages = parse_any(path)
     if not pages:
-        raise ValueError(f"{path.name} 没有可入库的文本页")
+        raise ValueError(
+            f"{path.name} 没有可入库的文本页"
+            "（扫描件/纯图片 PDF 没有文本层，需要先做 OCR；课件请用可复制文字的导出格式）"
+        )
 
     course = pages[0]["course"]
     reset_course(conn, course)
