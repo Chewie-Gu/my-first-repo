@@ -32,7 +32,7 @@
   <section class="panel">
     <div class="panel-head"><h2>① 上传课程课件</h2><span class="small">仅支持 .pptx</span></div>
     <div class="upload-row">
-      <input id="pptx-file" type="file" accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation">
+      <input id="pptx-file" type="file" accept=".pptx,.pdf,.json">
       <button id="upload-button" type="button">上传并建立索引</button>
       <span class="small" id="upload-status">尚未上传本次课件</span>
     </div>
@@ -99,17 +99,26 @@
   }
   uploadButton.addEventListener("click", async () => {
     const file = fileInput.files[0];
-    if (!file) { notice(uploadMessage, "请先选择一个 .pptx 文件。", "error"); return; }
-    if (!file.name.toLowerCase().endsWith(".pptx")) { notice(uploadMessage, "文件格式不正确，请选择 .pptx 文件。", "error"); return; }
+    if (!file) { notice(uploadMessage, "请先选择一个 .pptx / .pdf / .json 文件。", "error"); return; }
+    const suffix = file.name.toLowerCase().slice(file.name.lastIndexOf("."));
+    if (![".pptx", ".pdf", ".json"].includes(suffix)) {
+      notice(uploadMessage, "文件格式不支持，只接受 .pptx / .pdf / .json（.json 为语音笔记转写文件）。", "error"); return;
+    }
     const body = new FormData(); body.append("file", file);
     setBusy(uploadButton, true, "上传解析中…", "上传并建立索引");
     notice(uploadMessage, "正在上传课件、解析页面并建立检索索引，请稍候…");
     try {
       const data = await requestJson("/upload", {method:"POST", body});
       uploaded = true; sessionId = null; currentRound = 0;
-      uploadStatus.textContent = `已入库：${data.course || file.name} · ${data.pages ?? data.chunks ?? "完成"} 页`;
+      uploadStatus.textContent = `已入库：${data.course || file.name} · ${data.chunks ?? data.pages ?? "完成"} 块`;
       roundStatus.textContent = "当前轮次：尚未开始";
-      notice(uploadMessage, `上传成功！课件：${data.course || file.name}；解析页面：${data.pages ?? "后端未返回"}；入库文本块：${data.chunks ?? "后端未返回"}。现在可以提问了。`, "success");
+      // 同名课件重复上传时后端会清掉旧索引，用 replaced 判断并显示后端给的 message
+      const replaced = Array.isArray(data.replaced) ? data.replaced : [];
+      if (replaced.length) {
+        notice(uploadMessage, data.message || `已覆盖同名课程的旧索引：${replaced.join("、")}`, "success");
+      } else {
+        notice(uploadMessage, `上传成功！课件：${data.course || file.name}；入库文本块：${data.chunks ?? "后端未返回"}。现在可以提问了。`, "success");
+      }
       answerArea.className = "answer empty";
       answerArea.textContent = "课件已准备好，请输入你的第一个问题。";
     } catch (err) {
@@ -172,7 +181,9 @@
         const summary = document.createElement("summary"); summary.className = "citation-head";
         const course = citation.course || "课程课件";
         const page = citation.slide_no ?? "页码未知";
-        summary.textContent = `${index + 1}. ${course} · 第 ${page} 页`;
+        // label 由后端统一生成：课件是「第3章第18页」，语音笔记是「第3讲 04:20」
+        const ref = citation.label || `${course} · 第 ${page} 页`;
+        summary.textContent = `${index + 1}. ${ref}`;
         const body = document.createElement("div"); body.className = "citation-body";
         body.textContent = citation.text || "后端未返回该引用的原文。";
         details.append(summary, body); list.append(details);
