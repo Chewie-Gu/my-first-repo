@@ -1,13 +1,14 @@
 """第 1 步：解析课件。一页一块，规则见 docs/切块方案.md。
 
-输入：.pptx 路径
+输入：.pptx 或 .pdf 路径
 输出：[{"course": "第3章", "slide_no": 18, "title": "数组越界", "text": "..."}]
 
 规则：
-- 取「标题 + 正文 + 表格 + 备注」
+- pptx：取「标题 + 正文 + 表格 + 备注」
 - 表格每行拼成 "a | b | c"，保住列边界
 - 备注拼在末尾并加前缀「备注：」
-- 去空白后少于 10 个字符的页丢弃（封面、目录、纯图片页）
+- pdf：一页一块，取该页全部文本层（扫描件/纯图页没有文本层，会被丢弃）
+- 两种格式去空白后少于 10 个字符的页都丢弃（封面、目录、纯图片页）
 """
 
 from pathlib import Path
@@ -15,6 +16,7 @@ from pathlib import Path
 from pptx import Presentation
 
 MIN_CHARS = 10
+SUPPORTED_SUFFIXES = {".pptx", ".pdf"}
 
 
 def _shape_text(slide) -> list[str]:
@@ -66,9 +68,47 @@ def parse_pptx(path: str | Path) -> list[dict]:
     return pages
 
 
+def parse_pdf(path: str | Path) -> list[dict]:
+    """解析 PDF 课件，一页一块。页码即 PDF 物理页号。"""
+    from pypdf import PdfReader
+
+    path = Path(path)
+    pages = []
+    for i, page in enumerate(PdfReader(str(path)).pages, 1):
+        text = _normalize_pdf_text(page.extract_text() or "")
+        if len(text.replace("\n", "").strip()) < MIN_CHARS:
+            continue
+        pages.append(
+            {
+                "course": path.stem,
+                "slide_no": i,
+                "title": text.split("\n")[0][:60],
+                "text": text,
+            }
+        )
+    return pages
+
+
+def _normalize_pdf_text(text: str) -> str:
+    """PDF 抽出的文本常有多余空行和行尾空白，压成紧凑的按行文本。"""
+    lines = [ln.strip() for ln in text.replace("\r", "\n").split("\n")]
+    return "\n".join(ln for ln in lines if ln)
+
+
+def parse_any(path: str | Path) -> list[dict]:
+    """按扩展名分派：.pptx 走 python-pptx，.pdf 走 pypdf。"""
+    path = Path(path)
+    suffix = path.suffix.lower()
+    if suffix == ".pptx":
+        return parse_pptx(path)
+    if suffix == ".pdf":
+        return parse_pdf(path)
+    raise ValueError(f"不支持的文件类型：{suffix}（只接受 .pptx / .pdf）")
+
+
 if __name__ == "__main__":
     import sys
 
-    for p in parse_pptx(sys.argv[1])[:3]:
+    for p in parse_any(sys.argv[1])[:3]:
         print(f"[{p['course']}-{p['slide_no']}] {p['title']}")
         print(p["text"][:120].replace("\n", " / "))
