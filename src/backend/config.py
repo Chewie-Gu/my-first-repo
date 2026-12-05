@@ -24,7 +24,7 @@ LLM_API_BASE = os.getenv("LLM_API_BASE", "https://api.deepseek.com/v1")
 LLM_MODEL = os.getenv("LLM_MODEL", "deepseek-chat")
 LLM_API_KEY = os.getenv("LLM_API_KEY", "")
 
-# 默认用自写 BM25（W2 实测 17/22/29，优于 FTS5 的 14/19/27）
+# 默认用自写 BM25（W2 实测 17/23/29，优于 FTS5 的 15/21/28）
 DEFAULT_SCORER = os.getenv("SCORER", "my_bm25")
 TOP_K = int(os.getenv("TOP_K", "3"))
 
