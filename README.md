@@ -38,25 +38,53 @@ python src/retrieval/fts5_demo.py
 
 第 5 步应打印 `FTS5 可用: True`，并对三个查询各返回 3 条带页码的结果。
 
-## 后端（W2 已可用）
+## 后端 + 前端（W2 已可用）
 
 ```powershell
 # 建库，并把 testPPT 下的课件全部入库（6 张表：5 业务表 + 1 张 FTS5 虚表）
 python scripts/init_db.py --index testPPT --reset
+```
 
-# 起服务（默认 http://127.0.0.1:8000）
+终端 1 起后端（默认 http://127.0.0.1:8000）：
+
+```powershell
 python src/backend/app.py
 ```
 
-另开一个终端，两个接口各试一次：
+终端 2 起前端（仓库根目录执行，访问 http://localhost:8080/src/frontend/index.html）：
 
 ```powershell
-# 上传课件（会解析、切块、入 FTS5）
+python -m http.server 8080
+```
+
+`/upload` 支持三种格式：
+
+| 格式 | 说明 | 引用展示 |
+|---|---|---|
+| `.pptx` | 课件，一页一块 | 第X章第N页 |
+| `.pdf` | 课件，一页一块（仅文本层，扫描件不支持） | 第X章第N页 |
+| `.json` | 语音笔记转写（见 docs/协作说明-语音笔记.md） | 第X讲 mm:ss |
+
+同名课程重复上传会覆盖旧索引，响应里的 `replaced` 会列出被替换的文件名。
+
+命令行单独试两个接口：
+
+```powershell
+# 上传课件（pptx / pdf / json 均可）
 curl.exe -X POST http://127.0.0.1:8000/upload -F "file=@testPPT/第3章.pptx"
 
-# 提问（返回答案 + 引用页码 + 会话轮次）
+# 提问（返回答案 + 引用 + 会话轮次）
 curl.exe -X POST http://127.0.0.1:8000/tutor -H "Content-Type: application/json" -d "{\"question\":\"数组越界会怎样\"}"
 ```
+
+## 评测（30 题基线）
+
+```powershell
+# 四个 scorer 的逐题对比（FTS5 / 改进版 / 自写 BM25 / BM25+同义）
+python scripts/compare_scorers.py      # 输出 docs/BM25对比表.csv 里的数字
+```
+
+语料是 `testPPT/` 下五份课件，264 块（含 PPT 备注）。基线 FTS5 15/21/28，自写 BM25 17/22/28。
 
 - 返回结构见 [docs/字段清单.md](docs/字段清单.md)，七步调用链见 [docs/调用链.md](docs/调用链.md)。
 - 没配 `LLM_API_KEY` 时 `/tutor` 走抽取式兜底（直接回最相关一段原文），照样能跑通全流程。

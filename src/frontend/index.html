@@ -30,7 +30,7 @@
   <p class="intro">只服务一门课：<strong>《计算机程序设计》</strong>。上传课程课件后，向学习助手提问，答案将基于课件内容生成并附上出处。</p>
 
   <section class="panel">
-    <div class="panel-head"><h2>① 上传课程课件</h2><span class="small">仅支持 .pptx</span></div>
+    <div class="panel-head"><h2>① 上传课程课件</h2><span class="small">支持 .pptx / .pdf / .json</span></div>
     <div class="upload-row">
       <input id="pptx-file" type="file" accept=".pptx,.pdf,.json">
       <button id="upload-button" type="button">上传并建立索引</button>
@@ -131,7 +131,7 @@
     event.preventDefault();
     const question = input.value.trim();
     if (!question) { input.focus(); return; }
-    if (!uploaded) { answerArea.className = "answer"; answerArea.textContent = "请先上传并成功解析一份 .pptx 课件，再开始提问。"; return; }
+    if (!uploaded) { answerArea.className = "answer"; answerArea.textContent = "请先上传并成功解析一份 .pptx / .pdf / .json 文件，再开始提问。"; return; }
     if (currentRound >= 3) { answerArea.className = "answer"; answerArea.textContent = "本次对话已完成 3 轮。点击「新建对话」后可以继续提问。"; return; }
     setBusy(askButton, true, "思考中…", "提问 ↗");
     answerArea.className = "answer";
