@@ -84,7 +84,10 @@ curl.exe -X POST http://127.0.0.1:8000/tutor -H "Content-Type: application/json"
 python scripts/compare_scorers.py      # 输出 docs/BM25对比表.csv 里的数字
 ```
 
-语料是 `testPPT/` 下五份课件，264 块（含 PPT 备注）。基线 FTS5 15/21/28，自写 BM25 17/22/28。
+语料是 `testPPT/` 下五份课件，264 块（含 PPT 备注）。30 题口径下：基线 FTS5 严格/宽松/top3 = 15/21/28，自写 BM25 = 17/23/29，BM25+同义 = 17/23/28（数据见 `docs/BM25对比表.csv` 汇总行）。
+
+- 复现步骤、口径定义、已知限制统一见 [docs/复现清单.md](docs/复现清单.md)。
+- 产品侧四指标（先答率 / 平均轮次 / 放弃率 / 引用正确率）跑 `python scripts/eval_metrics.py`，读的是线上真实落库。
 
 - 返回结构见 [docs/字段清单.md](docs/字段清单.md)，七步调用链见 [docs/调用链.md](docs/调用链.md)。
 - 没配 `LLM_API_KEY` 时 `/tutor` 走抽取式兜底（直接回最相关一段原文），照样能跑通全流程。

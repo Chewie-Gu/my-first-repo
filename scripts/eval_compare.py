@@ -68,20 +68,33 @@ def main() -> None:
     print("口径：严格 = top1 必须是主答案页；宽松 = top1 落在可接受页集合内")
     print(f"{'':12}{'严格top1':>10}{'宽松top1':>10}{'top3':>8}{'未召回':>8}")
     print(f"{'基线 FTS5':12}{t1a:>10}/30{l1a:>8}/30{t3a:>6}/30{len(miss_a):>7} 题")
-    print(f"{'改进版':12}{t1b:>10}/30{l1b:>8}/30{t3b:>6}/30{len(miss_b):>7} 题")
+    print(f"{'W1改进版':12}{t1b:>10}/30{l1b:>8}/30{t3b:>6}/30{len(miss_b):>7} 题")
     print(f"增益：严格 +{t1b - t1a}，宽松 +{l1b - l1a}，top3 +{t3b - t3a}")
+    print("注：本表对比的是 W1 的 improved 策略；自写 BM25 / BM25+同义见 scripts/compare_scorers.py")
     print(f"\n基线未召回：{','.join(miss_a) or '无'}")
     print(f"改进后未召回：{','.join(miss_b) or '无'}")
 
     print("\n逐题对比（序号 | 参考答案 | 基线top1 | 改进top1 | 改进top3是否含答案）")
+    in3_ids = set()
     for q in questions:
         refs = ref_pages(q[2])
         a = search(conn, q[1], 3)
         b = search_improved(conn, q[1], 3)
         la = f"{a[0]['course']}-{a[0]['slide_no']}" if a else "无"
         lb = f"{b[0]['course']}-{b[0]['slide_no']}" if b else "无"
-        in3 = "是" if refs & {f"{h['course']}-{h['slide_no']}" for h in b} else "否"
-        print(f"{q[0]:>2} | {q[2]:>14} | {la:>10} | {lb:>10} | {in3}")
+        hit3 = bool(refs & {f"{h['course']}-{h['slide_no']}" for h in b})
+        if hit3:
+            in3_ids.add(q[0])
+        print(f"{q[0]:>2} | {q[2]:>14} | {la:>10} | {lb:>10} | {'是' if hit3 else '否'}")
+
+    # 口径自检：逐题「top3=是」的题号集合，必须正好等于汇总里「未召回」的补集，
+    # 避免出现同一题既记未召回、逐题又标 top3=是 的矛盾。
+    all_ids = {q[0] for q in questions}
+    ok = in3_ids == all_ids - set(miss_b)
+    print(f"\n口径自检：{'通过' if ok else '不通过'}")
+    if not ok:
+        print(f"  逐题判定 top3=是：{sorted(in3_ids)}")
+        print(f"  汇总判定未召回：{sorted(miss_b)}")
 
 
 if __name__ == "__main__":
