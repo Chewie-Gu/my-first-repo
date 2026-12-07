@@ -21,7 +21,8 @@ sys.path.insert(0, str(ROOT / "src"))
 from flask import Flask, jsonify, request  # noqa: E402
 
 from backend import config, db, index, turn_log  # noqa: E402
-from backend.answer import build_answer  # noqa: E402
+from backend.answer import REJECT_TEXT, build_answer, build_low_confidence  # noqa: E402
+from retrieval import diagnose, followup, relevance  # noqa: E402
 from retrieval.search import SCORERS, search  # noqa: E402
 
 app = Flask(__name__)
@@ -93,6 +94,11 @@ def upload():
 def tutor():
     payload = request.get_json(silent=True) or {}
     question = (payload.get("question") or "").strip()
+    mode = payload.get("mode") or "direct"
+    if mode not in ("direct", "socratic"):
+        return jsonify({"ok": False, "error": f"未知 mode：{mode}，可选 direct / socratic"}), 400
+    if mode == "socratic":
+        return _socratic(payload)
     if not question:
         return jsonify({"ok": False, "error": "缺少 question"}), 400
 
@@ -103,37 +109,195 @@ def tutor():
 
     started = time.perf_counter()
     conn = _conn()
-    hits = search(conn, question, top_k=top_k, scorer=scorer)
-    meta = index.chunk_meta(conn, [h["chunk_id"] for h in hits])
-    result = build_answer(question, hits, meta)
-    elapsed_ms = int((time.perf_counter() - started) * 1000)
+    try:
+        hits = search(conn, question, top_k=top_k, scorer=scorer)
+        meta = index.chunk_meta(conn, [h["chunk_id"] for h in hits])
+        verdict = relevance.assess(conn, question, hits)
+        if verdict["low"]:
+            result = (build_low_confidence(hits, meta, verdict["reason"]) if hits
+                      else {"answer": REJECT_TEXT, "citations": [], "source": "reject"})
+        else:
+            result = build_answer(question, hits, meta)
+        elapsed_ms = int((time.perf_counter() - started) * 1000)
 
-    session_id = turn_log.ensure_session(conn, payload.get("session_id"))
-    round_no = turn_log.next_round(conn, session_id)
-    top_chunk = hits[0]["chunk_id"] if hits else None
-    turn_log.log_turn(
-        conn,
-        session_id=session_id,
-        round_no=round_no,
-        question=question,
-        user_answer=payload.get("user_answer"),
-        chunk_id=top_chunk,
-        elapsed_ms=elapsed_ms,
-    )
+        session_id = turn_log.ensure_session(conn, payload.get("session_id"),
+                                             original_question=question)
+        round_no = turn_log.next_round(conn, session_id)
+        top_chunk = hits[0]["chunk_id"] if hits else None
+        turn_log.log_turn(
+            conn,
+            session_id=session_id,
+            round_no=round_no,
+            question=question,
+            user_answer=payload.get("user_answer"),
+            chunk_id=top_chunk,
+            elapsed_ms=elapsed_ms,
+            top_score=hits[0]["score"] if hits else None,
+            coverage=verdict["coverage"],
+        )
+    except Exception as exc:  # 兜底：不让异常直接把 Flask 500 页面丢给前端
+        conn.close()
+        return jsonify({"ok": False, "error": f"服务异常：{exc}"}), 500
     conn.close()
 
     return jsonify(
         {
             "ok": True,
+            "mode": "direct",
             "session_id": session_id,
             "round_no": round_no,
             "answer": result["answer"],
             "source": result["source"],
             "scorer": scorer,
             "elapsed_ms": elapsed_ms,
+            "low_confidence": verdict["low"],
             "citations": result["citations"],
         }
     )
+
+
+# ── W3：苏格拉底式多轮（先反问 → 学生作答 → 诊断 → 再追问，3 轮封顶给结论） ──
+
+MAX_SOCRATIC_ROUNDS = followup.MAX_ROUNDS
+
+
+def _chunk_text(conn, chunk_id) -> str:
+    if chunk_id is None:
+        return ""
+    row = conn.execute("SELECT raw_text FROM chunk WHERE chunk_id = ?", (chunk_id,)).fetchone()
+    return row["raw_text"] if row else ""
+
+
+def _final_answer(conn, question: str, scorer: str, top_k: int) -> tuple[dict, dict]:
+    """收敛时重新检索一次原问题，给结论 + 出处（不依赖上一轮的缓存）。"""
+    hits = search(conn, question, top_k=top_k, scorer=scorer)
+    meta = index.chunk_meta(conn, [h["chunk_id"] for h in hits])
+    result = build_answer(question, hits, meta) if hits else {
+        "answer": REJECT_TEXT, "citations": [], "source": "reject"}
+    return result, {"hits": hits, "meta": meta}
+
+
+def _socratic(payload: dict):
+    """mode=socratic 的完整状态机；返回结构里始终保留 answer / citations，前端可渐进接入。"""
+    question = (payload.get("question") or "").strip()
+    session_id = (payload.get("session_id") or "").strip()
+    user_answer = payload.get("user_answer")
+    action = payload.get("action")
+    scorer = payload.get("scorer") or config.DEFAULT_SCORER
+    if scorer not in SCORERS:
+        return jsonify({"ok": False, "error": f"未知 scorer：{scorer}"}), 400
+    top_k = min(max(int(payload.get("top_k") or config.TOP_K), 1), 10)
+
+    conn = _conn()
+    try:
+        # ── 已有会话：继续作答 / 放弃 ────────────────────────────
+        if session_id:
+            sess = turn_log.get_session(conn, session_id)
+            if sess is None:
+                conn.close()
+                return jsonify({"ok": False, "error": "会话不存在"}), 404
+            if sess["status"] != "active":
+                conn.close()
+                return jsonify({"ok": False, "error": f"会话已结束（{sess['status']}）"}), 409
+            last = turn_log.last_turn(conn, session_id)
+            if last is None:
+                conn.close()
+                return jsonify({"ok": False, "error": "会话里没有轮次记录"}), 409
+
+            original = sess["original_question"] or last["question"]
+            round_no = last["round_no"]
+
+            if action == "give_up":
+                turn_log.set_session(conn, session_id, status="dropped")
+                result, _ = _final_answer(conn, original, scorer, top_k)
+                conn.close()
+                return jsonify({"ok": True, "mode": "socratic", "action": "conclude",
+                                "session_id": session_id, "round_no": round_no,
+                                "status": "dropped", "diagnosis": last["diagnosis"],
+                                **result})
+
+            if user_answer is None or not str(user_answer).strip():
+                conn.close()
+                return jsonify({"ok": False, "error": "继续追问需要 user_answer"}), 400
+
+            group = followup.match_group(original)
+            diag = diagnose.diagnose(
+                last["question"], str(user_answer),
+                (group or {}).get("key_points"), _chunk_text(conn, last["chunk_id"]),
+            )
+            turn_log.answer_turn(conn, last["turn_id"], str(user_answer), diag["label"],
+                                 payload.get("elapsed_ms"))
+
+            if diag["label"] == "命中" or round_no >= MAX_SOCRATIC_ROUNDS:
+                turn_log.set_session(conn, session_id, status="done")
+                result, _ = _final_answer(conn, original, scorer, top_k)
+                conn.close()
+                return jsonify({"ok": True, "mode": "socratic", "action": "conclude",
+                                "session_id": session_id, "round_no": round_no,
+                                "status": "done", "diagnosis": diag, **result})
+
+            nxt = followup.next_prompt(original, round_no + 1, diag)
+            if nxt is None:
+                turn_log.set_session(conn, session_id, status="done")
+                result, _ = _final_answer(conn, original, scorer, top_k)
+                conn.close()
+                return jsonify({"ok": True, "mode": "socratic", "action": "conclude",
+                                "session_id": session_id, "round_no": round_no,
+                                "status": "done", "diagnosis": diag, **result})
+
+            turn_log.set_session(conn, session_id, level=nxt["level"])
+            turn_log.log_turn(
+                conn, session_id=session_id, round_no=round_no + 1,
+                question=nxt["prompt"], chunk_id=last["chunk_id"],
+                level=nxt["level"], top_score=last["top_score"], coverage=last["coverage"],
+            )
+            conn.close()
+            return jsonify({"ok": True, "mode": "socratic", "action": "ask",
+                            "session_id": session_id, "round_no": round_no + 1,
+                            "level": nxt["level"], "prompt": nxt["prompt"],
+                            "prompt_source": nxt["source"], "answer": nxt["prompt"],
+                            "citations": [], "source": "socratic", "diagnosis": diag})
+
+        # ── 新会话：检索 → 决定拒答还是问第一层 ──────────────────
+        if not question:
+            conn.close()
+            return jsonify({"ok": False, "error": "缺少 question"}), 400
+
+        hits = search(conn, question, top_k=top_k, scorer=scorer)
+        meta = index.chunk_meta(conn, [h["chunk_id"] for h in hits])
+        verdict = relevance.assess(conn, question, hits)
+        sid = turn_log.ensure_session(conn, None, original_question=question)
+
+        if verdict["low"]:
+            result = (build_low_confidence(hits, meta, verdict["reason"]) if hits
+                      else {"answer": REJECT_TEXT, "citations": [], "source": "reject"})
+            turn_log.set_session(conn, sid, status="done")
+            turn_log.log_turn(
+                conn, session_id=sid, round_no=1, question=question,
+                chunk_id=hits[0]["chunk_id"] if hits else None,
+                top_score=hits[0]["score"] if hits else None,
+                coverage=verdict["coverage"],
+            )
+            conn.close()
+            return jsonify({"ok": True, "mode": "socratic", "action": "reject",
+                            "session_id": sid, "round_no": 1, "status": "done",
+                            "verdict": verdict, **result})
+
+        prompt = followup.next_prompt(question, 1)
+        turn_log.set_session(conn, sid, level=prompt["level"])
+        turn_log.log_turn(
+            conn, session_id=sid, round_no=1, question=prompt["prompt"],
+            chunk_id=hits[0]["chunk_id"], level=prompt["level"],
+            top_score=hits[0]["score"], coverage=verdict["coverage"],
+        )
+        conn.close()
+        return jsonify({"ok": True, "mode": "socratic", "action": "ask",
+                        "session_id": sid, "round_no": 1, "level": prompt["level"],
+                        "prompt": prompt["prompt"], "prompt_source": prompt["source"],
+                        "answer": prompt["prompt"], "citations": [], "source": "socratic"})
+    except Exception as exc:
+        conn.close()
+        return jsonify({"ok": False, "error": f"服务异常：{exc}"}), 500
 
 
 @app.get("/session/<session_id>")

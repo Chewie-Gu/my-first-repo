@@ -1,6 +1,6 @@
 """建库与连接：五张业务表 + 一张 FTS5 虚表。
 
-schema 版本：v1.1（在 v1 基础上给 chunk 加 source_type / start_ms，只加不改）。
+schema 版本：v1.2（v1.1 基础上给 session / turn 加多轮追问字段，只加不改）。
 字段含义见 docs/字段清单.md，切块规则见 docs/切块方案.md。
 """
 
@@ -9,7 +9,7 @@ from pathlib import Path
 
 from backend.config import db_path
 
-SCHEMA_VERSION = "v1.1"
+SCHEMA_VERSION = "v1.2"
 
 SCHEMA_SQL = """
 -- 1. 课程
@@ -47,6 +47,8 @@ CREATE TABLE IF NOT EXISTS session (
     session_id    TEXT PRIMARY KEY,
     courseware_id INTEGER REFERENCES courseware(courseware_id) ON DELETE SET NULL,
     status        TEXT NOT NULL DEFAULT 'active',
+    original_question TEXT,
+    level         TEXT,
     created_at    TEXT NOT NULL,
     updated_at    TEXT NOT NULL
 );
@@ -60,6 +62,9 @@ CREATE TABLE IF NOT EXISTS turn (
     question    TEXT NOT NULL,
     user_answer TEXT,
     diagnosis   TEXT,
+    level       TEXT,
+    top_score   REAL,
+    coverage    REAL,
     elapsed_ms  INTEGER,
     created_at  TEXT NOT NULL
 );
@@ -90,16 +95,31 @@ def connect(path: str | Path | None = None) -> sqlite3.Connection:
     conn = sqlite3.connect(str(path))
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA busy_timeout = 5000")   # 备份/并发写时等 5 秒而不是直接报 locked
     return conn
 
 
 def _ensure_columns(conn: sqlite3.Connection) -> None:
-    """老库升级：v1 的 chunk 表没有 source_type / start_ms，按需补列（只加不改）。"""
+    """老库升级：只加列不删改。v1 → v1.1 补 chunk 两列；v1.2 补 session / turn 追问字段。"""
     cols = {r["name"] for r in conn.execute("PRAGMA table_info(chunk)")}
     if "source_type" not in cols:
         conn.execute("ALTER TABLE chunk ADD COLUMN source_type TEXT NOT NULL DEFAULT 'slide'")
     if "start_ms" not in cols:
         conn.execute("ALTER TABLE chunk ADD COLUMN start_ms INTEGER")
+
+    session_cols = {r["name"] for r in conn.execute("PRAGMA table_info(session)")}
+    if "original_question" not in session_cols:
+        conn.execute("ALTER TABLE session ADD COLUMN original_question TEXT")
+    if "level" not in session_cols:
+        conn.execute("ALTER TABLE session ADD COLUMN level TEXT")
+
+    turn_cols = {r["name"] for r in conn.execute("PRAGMA table_info(turn)")}
+    if "level" not in turn_cols:
+        conn.execute("ALTER TABLE turn ADD COLUMN level TEXT")
+    if "top_score" not in turn_cols:
+        conn.execute("ALTER TABLE turn ADD COLUMN top_score REAL")
+    if "coverage" not in turn_cols:
+        conn.execute("ALTER TABLE turn ADD COLUMN coverage REAL")
 
 
 def init_db(path: str | Path | None = None) -> sqlite3.Connection:
