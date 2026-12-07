@@ -14,6 +14,10 @@ from backend.llm import chat
 
 MAX_SNIPPET = 220
 REJECT_TEXT = "课件里没有找到相关内容，换个问法或换一份课件试试。"
+LOW_CONFIDENCE_TEXT = (
+    "课件里没有找到明确的依据。下面列出的只是可能相关的页面，"
+    "可以先核对，也可以换个问法再问一次。"
+)
 
 SYSTEM_PROMPT = (
     "你是课程答疑助手。只能依据给定的课件片段回答，不要编造片段以外的内容。"
@@ -78,3 +82,10 @@ def build_answer(question: str, hits: list[dict], meta: dict | None = None) -> d
     top = hits[0]
     fallback = f"课件里的相关段落：{top['text'][:MAX_SNIPPET]}（{reference(top, meta)}）"
     return {"answer": fallback, "citations": _citations(hits, meta), "source": "extractive"}
+
+
+def build_low_confidence(hits: list[dict], meta: dict | None = None,
+                         reason: str = "") -> dict:
+    """低置信：不硬答，说清"没找到明确依据"，同时把候选页交给用户自己判断。"""
+    text = LOW_CONFIDENCE_TEXT + (f"（判定依据：{reason}）" if reason else "")
+    return {"answer": text, "citations": _citations(hits, meta), "source": "low_confidence"}

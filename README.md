@@ -77,6 +77,29 @@ curl.exe -X POST http://127.0.0.1:8000/upload -F "file=@testPPT/第3章.pptx"
 curl.exe -X POST http://127.0.0.1:8000/tutor -H "Content-Type: application/json" -d "{\"question\":\"数组越界会怎样\"}"
 ```
 
+## 追问模式（W3）
+
+`/tutor` 默认还是「一问一答」；传 `"mode":"socratic"` 走先反问再作答的流程：
+
+```powershell
+# 第 1 轮：系统先反问（返回 action=ask、level=L1、session_id）
+curl.exe -X POST http://127.0.0.1:8000/tutor -H "Content-Type: application/json" -d "{\"mode\":\"socratic\",\"question\":\"两个整数相除为什么结果丢了小数\"}"
+
+# 第 2 轮：带上作答（命中则给结论，否则继续追问，3 轮封顶）
+curl.exe -X POST http://127.0.0.1:8000/tutor -H "Content-Type: application/json" -d "{\"mode\":\"socratic\",\"session_id\":\"上一步返回的id\",\"user_answer\":\"两个整数相除结果还是整数，小数被截掉了\"}"
+```
+
+- 诊断四类：命中 / 部分 / 偏离 / 未答；命中直接收敛给结论
+- 3 轮封顶，或中途 `"action":"give_up"` 放弃，都会给结论 + 出处
+- 课件范围外的问题会被判低置信：不硬答，列出候选页（`source=low_confidence`）
+- 多轮协议和返回字段见 [docs/字段清单.md](docs/字段清单.md) 第六节，时序见 [docs/调用链.md](docs/调用链.md)
+
+自测：
+
+```powershell
+python -m unittest discover -s tests -v    # 诊断 / 追问 / 拒答 / 多轮接口，18 条用例
+```
+
 ## 评测（30 题基线）
 
 ```powershell
