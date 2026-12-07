@@ -89,8 +89,8 @@ curl.exe -X POST http://127.0.0.1:8000/tutor -H "Content-Type: application/json"
 curl.exe -X POST http://127.0.0.1:8000/tutor -H "Content-Type: application/json" -d "{\"mode\":\"socratic\",\"session_id\":\"上一步返回的id\",\"user_answer\":\"两个整数相除结果还是整数，小数被截掉了\"}"
 ```
 
-- 诊断四类：命中 / 部分 / 偏离 / 未答；命中直接收敛给结论
-- 3 轮封顶，或中途 `"action":"give_up"` 放弃，都会给结论 + 出处
+- 诊断四类：命中 / 部分 / 偏离 / 未答；答对不提前结束，L1→L2→L3 逐层深入
+- 3 轮封顶，第 3 轮无论答得怎样都给结论 + 出处；中途 `"action":"give_up"` 放弃也会给结论
 - 课件范围外的问题会被判低置信：不硬答，列出候选页（`source=low_confidence`）
 - 多轮协议和返回字段见 [docs/字段清单.md](docs/字段清单.md) 第六节，时序见 [docs/调用链.md](docs/调用链.md)
 

@@ -173,14 +173,24 @@ class TestSocraticApi(Base):
         self.assertEqual(first["citations"], [])
         sid = first["session_id"]
 
-        second = self._ask({"mode": "socratic", "session_id": sid,
-                            "user_answer": "两个整数相除结果就是整数，小数被截掉了"})
-        self.assertEqual(second["action"], "conclude")
+        good = "两个整数相除结果就是整数，小数被截掉了"
+        second = self._ask({"mode": "socratic", "session_id": sid, "user_answer": good})
+        self.assertEqual(second["action"], "ask")
+        self.assertEqual(second["level"], "L2")
         self.assertEqual(second["diagnosis"]["label"], "命中")
-        self.assertTrue(second["citations"])
+        third = self._ask({"mode": "socratic", "session_id": sid, "user_answer": good})
+        self.assertEqual(third["action"], "ask")
+        self.assertEqual(third["level"], "L3")
+
+        last = self._ask({"mode": "socratic", "session_id": sid, "user_answer": good})
+        self.assertEqual(last["action"], "conclude")
+        self.assertTrue(last["citations"])
 
         sess = turn_log.get_session(self.conn, sid)
         self.assertEqual(sess["status"], "done")
+        turns = turn_log.list_turns(self.conn, sid)
+        self.assertEqual([t["level"] for t in turns], ["L1", "L2", "L3"])
+        self.assertTrue(all(t["diagnosis"] == "命中" for t in turns))
 
     def test_three_round_cap(self):
         first = self._ask({"mode": "socratic", "question": "break 和 continue 有什么区别"})
@@ -213,8 +223,9 @@ class TestSocraticApi(Base):
     def test_finished_session_conflicts(self):
         first = self._ask({"mode": "socratic", "question": self.Q})
         sid = first["session_id"]
-        self._ask({"mode": "socratic", "session_id": sid,
-                   "user_answer": "两个整数相除结果就是整数，小数被截掉了"})
+        for _ in range(3):
+            self._ask({"mode": "socratic", "session_id": sid,
+                       "user_answer": "两个整数相除结果就是整数，小数被截掉了"})
         resp = self.client.post("/tutor", json={"mode": "socratic", "session_id": sid,
                                                "user_answer": "再答一次"})
         self.assertEqual(resp.status_code, 409)
