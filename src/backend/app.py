@@ -228,7 +228,8 @@ def _socratic(payload: dict):
             turn_log.answer_turn(conn, last["turn_id"], str(user_answer), diag["label"],
                                  payload.get("elapsed_ms"))
 
-            if diag["label"] == "命中" or round_no >= MAX_SOCRATIC_ROUNDS:
+            # 答对不等于结束：命中就再深一层（L1→L2→L3），第 3 轮才收敛给结论
+            if round_no >= MAX_SOCRATIC_ROUNDS:
                 turn_log.set_session(conn, session_id, status="done")
                 result, _ = _final_answer(conn, original, scorer, top_k)
                 conn.close()

@@ -16,17 +16,19 @@
 
 - 无召回 → 低置信
 - coverage < 0.20 → 低置信（top1 几乎没覆盖问题里的词）
-- coverage < 0.34 且 oov_ratio ≥ 0.50 → 低置信
+- coverage < 0.34 且 oov_ratio ≥ 0.60 → 低置信
 
-按此规则 5 道范围外题能拦下 4 道（递归、动态规划、gdb、段错误），
-漏掉「C++ 引用与指针」——它和课件的 C 指针用词高度重合，属于词汇层面无解的案例，
-需要配了 LLM 后由提示词兜住，已在 docs/失败案例.md 记录。
+按此规则 5 道范围外题拦下 2 道（动态规划、gdb），课件内 30 题 **0 误拦**。
+更激进的门槛（oov ≥ 0.5）能拦 3 道，但会把第 12 题「两个整数相除为什么结果丢了小数」
+判成范围外——课件内题被拒是硬伤，所以选择保守门槛。
+漏掉的递归、段错误、C++ 引用属于「与课件用词重合」，需配 LLM 后由提示词兜住，
+已在 docs/失败案例.md 记录。
 """
 
 from retrieval.search import query_terms, tokenize
 
 MIN_COVERAGE = 0.34
-MIN_OOV_RATIO = 0.5
+MIN_OOV_RATIO = 0.6
 HARD_MIN_COVERAGE = 0.2
 
 

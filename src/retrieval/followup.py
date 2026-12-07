@@ -5,11 +5,12 @@
 
 设计约束（W3）：
 - 一轮只问一句，不泄露答案；
-- 命中 → 不再追问，直接给结论（由调用方处理）；
-- 3 轮封顶，第 3 轮问完无论答得怎样都收敛到结论；
+- 答对不提前结束：L1 → L2 → L3 逐层深入，第 3 轮无论答得怎样都收敛到结论（由调用方处理）；
 - 学生「部分」时补一句"差在哪"的提示再问，不换层级；
-  「偏离 / 未答」时换成更具体、更小的问法，避免越问越抽象把人问跑。
+- 「偏离 / 未答」时换成更具体、更小的问法，避免越问越抽象把人问跑。
 """
+
+import re
 
 from retrieval.search import query_terms
 
@@ -107,17 +108,38 @@ LEVELS = ("L1", "L2", "L3")
 MAX_ROUNDS = 3
 
 
+# 先用强特征锁定话术组（避免「小数」这种单字把 printf 题错配到整数除法组），
+# 匹配不上再退回关键词打分。顺序有讲究：星号/解引用要先于「指针」判断。
+PATTERNS = [
+    (6, re.compile(r"星号|解引用|取地址")),
+    (10, re.compile(r"do\s*-?\s*while|do\.{2,}\s*while", re.I)),
+    (2, re.compile(r"自增|自减|\+\+|--")),
+    (3, re.compile(r"强制|类型转换|\bfloat\b|\(int\)")),
+    (4, re.compile(r"ascii|\bchar\b|字符.*\d+|\d+.*字符", re.I)),
+    (7, re.compile(r"短路|逻辑与|逻辑或|&&|\|\|")),
+    (8, re.compile(r"\belse\b", re.I)),
+    (9, re.compile(r"\bswitch\b", re.I)),
+    (5, re.compile(r"指针|内存地址|地址")),
+    (1, re.compile(r"相除|除法|整数")),
+]
+
+
 def match_group(question: str) -> dict | None:
-    """按关键词重合度找最接近的话术组；关键词命中权重 2，其它文本命中权重 1，低于 2 算没匹配。"""
+    """先按强特征锁定，再用关键词打分；关键词至少命中 2 个才算匹配，避免错配话术。"""
+    for gid, pattern in PATTERNS:
+        if pattern.search(question):
+            return next(g for g in GROUPS if g["id"] == gid)
+
     terms = set(query_terms(question))
     best, best_score = None, 0
     for group in GROUPS:
         keyword_terms = set(query_terms(group.get("keywords", "")))
         text_terms = set(query_terms(" ".join([group["topic"], group["raw"], group["key_points"]])))
-        score = 2 * len(terms & keyword_terms) + len(terms & text_terms)
-        if score > best_score:
+        keyword_hits = len(terms & keyword_terms)
+        score = 2 * keyword_hits + len(terms & text_terms)
+        if keyword_hits >= 2 and score > best_score:
             best, best_score = group, score
-    return best if best_score >= 2 else None
+    return best
 
 
 def next_prompt(question: str, round_no: int, diagnosis: dict | None = None) -> dict | None:
