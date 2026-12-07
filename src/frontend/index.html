@@ -5,209 +5,467 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>AI 学习助手｜计算机程序设计</title>
   <style>
-    :root{--ink:#14213d;--muted:#66758f;--blue:#2457c5;--blue-soft:#eaf1ff;--line:#dce5f2;--bg:#f3f6fb;--green:#16845b;--red:#bd3d4a}
-    *{box-sizing:border-box}body{margin:0;min-height:100vh;color:var(--ink);font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif;background:linear-gradient(rgba(42,82,145,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(42,82,145,.035) 1px,transparent 1px),var(--bg);background-size:42px 42px}
-    .page{width:min(960px,calc(100% - 36px));margin:auto;padding:42px 0}.topline,.panel-head,.actions,.upload-row,.answer-title,.citation-head{display:flex;justify-content:space-between;align-items:center;gap:12px}
-    .topline{margin-bottom:24px}.tag{padding:7px 13px;border:1px solid #c7d8f5;border-radius:99px;color:#244b91;background:#edf4ff;font-size:12px}.status,.small,.hint{color:var(--muted);font-size:12px}
-    h1{margin:0;font-size:clamp(30px,5vw,44px);letter-spacing:-.04em}.intro{margin:10px 0 25px;color:#50617c;line-height:1.8}.intro strong{color:#1e438d}
-    .panel{margin-top:18px;padding:23px;background:rgba(255,255,255,.96);border:1px solid var(--line);border-radius:18px;box-shadow:0 12px 36px rgba(31,58,100,.07)}
-    .panel-head{margin-bottom:15px}.panel-head h2{margin:0;font-size:17px}.upload-row{justify-content:flex-start;flex-wrap:wrap;padding:15px;border:1px dashed #c5d4e9;border-radius:12px;background:#fbfdff}
-    input[type=file]{max-width:100%;font:inherit;font-size:13px}button{border:0;border-radius:10px;padding:10px 17px;color:#fff;background:var(--blue);font:inherit;font-weight:600;cursor:pointer}button:hover{background:#1948ad}button:disabled{opacity:.55;cursor:not-allowed}
-    button.secondary{color:#31579c;background:var(--blue-soft);box-shadow:none}button.secondary:hover{background:#dce8ff}
-    textarea{display:block;width:100%;min-height:116px;resize:vertical;padding:15px;border:1px solid #ccd8e9;border-radius:12px;outline:none;color:var(--ink);background:#fbfdff;font:inherit;line-height:1.7}textarea:focus{border-color:#6d91dc;box-shadow:0 0 0 3px rgba(54,104,202,.12)}
-    .actions{margin-top:13px}.answer{margin-top:18px;min-height:115px;border:1px solid #dce5f2;border-radius:14px;padding:17px;background:#f9fbff}.answer.empty{display:grid;place-items:center;color:#8794a8;text-align:center}.answer p{margin:0;line-height:1.85;white-space:pre-wrap}.answer-title{justify-content:flex-start;margin-bottom:10px;font-weight:700}.dot{width:8px;height:8px;border-radius:50%;background:#2b65ce}
-    .meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.pill{padding:5px 9px;border-radius:7px;background:var(--blue-soft);color:#31579c;font-size:12px}.citations{display:grid;gap:10px;margin-top:14px}.citation{border:1px solid var(--line);border-radius:11px;background:white;overflow:hidden}.citation-head{justify-content:flex-start;padding:11px 13px;cursor:pointer;list-style:none;color:#31579c;font-size:13px;font-weight:600}.citation-head::-webkit-details-marker{display:none}.citation-head:after{content:"＋";margin-left:auto}.citation[open] .citation-head:after{content:"－"}.citation-body{padding:0 13px 13px;color:#4e5f78;font-size:13px;line-height:1.8;white-space:pre-wrap}
-    .notice{margin-top:12px;padding:10px 12px;border-radius:9px;background:#f1f5fb;color:#60718a;font-size:12px;line-height:1.6}.notice.error{background:#fff0f1;color:var(--red)}.notice.success{background:#edf9f3;color:var(--green)}
-    .examples{display:flex;flex-wrap:wrap;gap:8px;margin-top:15px}.example{padding:7px 11px;border:1px solid #d9e3f2;border-radius:99px;color:#536783;background:white;font-size:12px}
-    footer{margin-top:24px;color:#9aa5b5;font-size:11px;text-align:center}
-    @media(max-width:600px){.page{padding-top:25px}.panel{padding:17px}.actions{align-items:flex-start;flex-direction:column}.upload-row{align-items:flex-start;flex-direction:column}}
+    :root {
+      --ink: #14213d; --muted: #66758f; --blue: #2457c5;
+      --blue-soft: #eaf1ff; --line: #dce5f2; --surface: #fff; --bg: #f3f6fb;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; color: var(--ink);
+      font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+      background: linear-gradient(rgba(42,82,145,.035) 1px,transparent 1px),
+                  linear-gradient(90deg,rgba(42,82,145,.035) 1px,transparent 1px),var(--bg);
+      background-size: 42px 42px;
+    }
+    .page { width:min(920px,calc(100% - 36px)); margin:0 auto; padding:48px 0 42px; }
+    .topline,.panel-head,.actions,.meta,.button-row { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+    .topline { margin-bottom:26px; }
+    .tag { display:inline-flex; align-items:center; gap:8px; padding:7px 13px; border:1px solid #c7d8f5; border-radius:99px; color:#244b91; background:#edf4ff; font-size:12px; letter-spacing:.04em; }
+    .status,.small { color:var(--muted); font-size:12px; }
+    h1 { margin:0; font-size:clamp(30px,5vw,44px); letter-spacing:-.04em; }
+    .intro { margin:12px 0 26px; color:#50617c; line-height:1.8; }
+    .intro strong { color:#1e438d; }
+    .panel { margin-bottom:18px; padding:24px; background:rgba(255,255,255,.95); border:1px solid var(--line); border-radius:18px; box-shadow:0 12px 36px rgba(31,58,100,.07); }
+    .panel-head { margin-bottom:16px; }
+    .panel-head h2 { margin:0; font-size:17px; }
+    .upload-row { display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
+    input[type=file] { max-width:100%; padding:10px; border:1px solid #d9e3f2; border-radius:10px; background:#fbfdff; color:#52627b; }
+    textarea { display:block; width:100%; min-height:112px; resize:vertical; padding:15px; border:1px solid #ccd8e9; border-radius:12px; outline:none; color:var(--ink); background:#fbfdff; font:inherit; line-height:1.7; transition:border-color .2s,box-shadow .2s; }
+    textarea:focus { border-color:#6d91dc; box-shadow:0 0 0 3px rgba(54,104,202,.12); }
+    button { border:0; border-radius:10px; padding:10px 18px; color:white; background:var(--blue); font:inherit; font-weight:600; cursor:pointer; box-shadow:0 5px 12px rgba(36,87,197,.15); transition:transform .15s,background .15s; }
+    button:hover { background:#1948ad; transform:translateY(-1px); }
+    button:disabled { opacity:.55; cursor:not-allowed; transform:none; }
+    button.secondary { color:#31517f; background:#edf3fc; border:1px solid #d8e3f3; box-shadow:none; }
+    button.secondary:hover { background:#e3edfb; }
+    .actions { margin-top:13px; }
+    .hint { color:#8491a5; font-size:12px; line-height:1.6; }
+    .notice { margin-top:12px; padding:10px 12px; border-radius:9px; color:#52627b; background:#f0f4fa; font-size:13px; line-height:1.6; white-space:pre-wrap; }
+    .notice.success { color:#246044; background:#edf8f1; }
+    .notice.error { color:#a33b3b; background:#fff0f0; }
+    .answer { margin-top:18px; min-height:116px; border:1px dashed #cbd8eb; border-radius:14px; padding:18px; background:#f9fbff; }
+    .answer.empty { display:grid; place-items:center; color:#8794a8; text-align:center; }
+    .answer-title { display:flex; align-items:center; gap:9px; margin-bottom:12px; font-weight:700; }
+    .dot { width:8px; height:8px; flex:0 0 8px; border-radius:50%; background:#2b65ce; }
+    .answer p { margin:0; line-height:1.85; white-space:pre-wrap; }
+    .meta { justify-content:flex-start; flex-wrap:wrap; margin-top:13px; }
+    .pill { display:inline-block; padding:4px 9px; border-radius:99px; color:#31579c; background:var(--blue-soft); font-size:11px; }
+    .citations { display:grid; gap:8px; margin-top:12px; }
+    details.citation, details.final-answer { border:1px solid #dce6f4; border-radius:10px; background:white; }
+    details.citation summary, details.final-answer summary { padding:10px 12px; color:#31579c; font-size:13px; cursor:pointer; }
+    .citation-body { padding:0 12px 12px; color:#586981; font-size:13px; line-height:1.75; white-space:pre-wrap; }
+    .final-answer { margin-top:12px; }
+    .final-answer .final-content { padding:0 13px 14px; }
+    .examples { display:flex; flex-wrap:wrap; gap:8px; margin-top:16px; }
+    .example { border:1px solid #d9e3f2; border-radius:99px; padding:7px 11px; color:#536783; background:white; font-size:12px; cursor:pointer; box-shadow:none; }
+    .example:hover { border-color:#91ace0; color:#214b9c; background:white; }
+    .hidden { display:none !important; }
+    footer { margin-top:24px; color:#9aa5b5; font-size:11px; text-align:center; }
+    @media(max-width:600px) {
+      .page { padding-top:28px; } .panel { padding:18px; }
+      .actions { align-items:flex-start; flex-direction:column; }
+      .panel-head { align-items:flex-start; }
+      .upload-row { align-items:stretch; flex-direction:column; }
+      .upload-row button { align-self:flex-start; }
+    }
   </style>
 </head>
 <body>
-<main class="page">
-  <div class="topline"><span class="tag">● PROJ-005&nbsp; AI 工具</span><span class="status" id="connection-status">正在连接后端…</span></div>
-  <h1>AI 学习助手</h1>
-  <p class="intro">只服务一门课：<strong>《计算机程序设计》</strong>。上传课程课件后，向学习助手提问，答案将基于课件内容生成并附上出处。</p>
-
-  <section class="panel">
-    <div class="panel-head"><h2>① 上传课程课件</h2><span class="small">支持 .pptx / .pdf / .json</span></div>
-    <div class="upload-row">
-      <input id="pptx-file" type="file" accept=".pptx,.pdf,.json">
-      <button id="upload-button" type="button">上传并建立索引</button>
-      <span class="small" id="upload-status">尚未上传本次课件</span>
+  <main class="page">
+    <div class="topline">
+      <span class="tag">● PROJ-005&nbsp; AI 工具</span>
+      <span class="status">W3 · 苏格拉底式多轮追问</span>
     </div>
-    <div id="upload-message" aria-live="polite"></div>
-  </section>
 
-  <section class="panel">
-    <div class="panel-head"><h2>② 向学习助手提问</h2><span class="small" id="round-status">当前轮次：尚未开始</span></div>
-    <form id="question-form">
-      <textarea id="question-input" placeholder="例如：什么是变量？变量在程序中有什么作用？" required></textarea>
-      <div class="actions">
-        <span class="hint">每次提问都会调用真实 /tutor 接口；连续提问将沿用当前会话。</span>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button class="secondary" id="new-session" type="button">新建对话</button>
-          <button id="ask-button" type="submit">提问 ↗</button>
-        </div>
+    <h1>AI 学习助手</h1>
+    <p class="intro">只服务一门课：<strong>《计算机程序设计》</strong>。上传课程资料后，学习助手会通过连续追问帮助你真正理解知识点。</p>
+
+    <section class="panel" aria-labelledby="upload-title">
+      <div class="panel-head">
+        <h2 id="upload-title">① 上传课程资料</h2>
+        <span class="small" id="upload-status">尚未上传课件</span>
       </div>
-    </form>
-    <div id="answer-area" class="answer empty" aria-live="polite">✦<br>你的回答会显示在这里<br><span class="small">请先上传课件，再输入问题</span></div>
-    <div class="examples" aria-label="示例问题">
-      <button class="example" type="button" data-question="什么是变量？">什么是变量？</button>
-      <button class="example" type="button" data-question="循环结构有什么作用？">循环结构有什么作用？</button>
-      <button class="example" type="button" data-question="if 和 if-else 有什么区别？">if 和 if-else 有什么区别？</button>
-    </div>
-    <div class="notice">引用卡片可点击展开课件原文，并显示对应课件名称和页码。当前后端未提供 PPT 在线预览接口，因此暂不支持直接打开 PPT 并跳转到指定页。</div>
-  </section>
-  <footer>AI 学习助手 · 华东理工大学《计算机程序设计》课程专用</footer>
-</main>
-<script>
-(() => {
-  const API_BASE = "http://127.0.0.1:8000";
-  const $ = (id) => document.getElementById(id);
-  const fileInput = $("pptx-file"), uploadButton = $("upload-button");
-  const uploadStatus = $("upload-status"), uploadMessage = $("upload-message");
-  const form = $("question-form"), input = $("question-input"), askButton = $("ask-button");
-  const answerArea = $("answer-area"), roundStatus = $("round-status");
-  let sessionId = null, currentRound = 0, uploaded = false;
+      <div class="upload-row">
+        <input id="file-input" type="file" accept=".pptx,.pdf,.json">
+        <button id="upload-button" type="button">上传并建立索引</button>
+      </div>
+      <div class="hint" style="margin-top:10px">支持 .pptx / .pdf / .json（JSON 可用于语音笔记转写）。请先上传资料，再开始提问。</div>
+      <div id="upload-message" aria-live="polite"></div>
+    </section>
 
-  function notice(target, message, type="") {
-    target.className = type ? `notice ${type}` : "notice";
-    target.textContent = message;
-  }
-  function setBusy(button, busy, busyText, normalText) {
-    button.disabled = busy;
-    button.textContent = busy ? busyText : normalText;
-  }
-  async function requestJson(url, options) {
-    let response;
-    try { response = await fetch(`${API_BASE}${url}`, options); }
-    catch (_) { throw new Error("无法连接后端。请先在项目根目录运行：python src/backend/app.py"); }
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok || data.ok === false) throw new Error(data.error || `请求失败（HTTP ${response.status}）`);
-    return data;
-  }
-  async function checkHealth() {
-    try {
-      const data = await requestJson("/health");
-      $("connection-status").textContent = data.ok ? "● 后端已连接" : "后端状态异常";
-      $("connection-status").style.color = data.ok ? "#16845b" : "#bd3d4a";
-    } catch (err) {
-      $("connection-status").textContent = "● 后端未连接";
-      $("connection-status").style.color = "#bd3d4a";
+    <section class="panel" aria-labelledby="question-title">
+      <div class="panel-head">
+        <h2 id="question-title">② 向学习助手提问</h2>
+        <span class="small" id="round-status">当前轮次：尚未开始</span>
+      </div>
+
+      <form id="question-form">
+        <textarea id="question-input" placeholder="例如：什么是变量？变量在程序中有什么作用？" required></textarea>
+        <div class="actions">
+          <span class="hint">先提出一个你想弄懂的问题，助手会通过最多三轮追问引导你思考。</span>
+          <div class="button-row">
+            <button class="secondary" id="new-session" type="button">新建对话</button>
+            <button id="ask-button" type="submit">开始追问 ↗</button>
+          </div>
+        </div>
+      </form>
+
+      <form id="student-answer-form" class="hidden" style="margin-top:18px">
+        <label for="student-answer-input" style="display:block;margin-bottom:9px;font-weight:700;font-size:14px">③ 试着回答助手的问题</label>
+        <textarea id="student-answer-input" placeholder="写下你的理解，也可以说明你不确定的地方…" required></textarea>
+        <div class="actions">
+          <span class="hint">认真表达你的思路即可，答错也没关系。</span>
+          <div class="button-row">
+            <button class="secondary" id="give-up-button" type="button">我卡住了</button>
+            <button id="answer-submit-button" type="submit">提交回答 ↗</button>
+          </div>
+        </div>
+      </form>
+
+      <div id="answer-area" class="answer empty" aria-live="polite">
+        <div>✦<br>学习助手的引导问题和回答会显示在这里<br><span class="small">请先上传课件，再开始提问</span></div>
+      </div>
+
+      <div class="examples" aria-label="示例问题">
+        <button class="example" type="button" data-question="什么是变量？">什么是变量？</button>
+        <button class="example" type="button" data-question="循环结构有什么作用？">循环结构有什么作用？</button>
+        <button class="example" type="button" data-question="if 和 if-else 有什么区别？">if 和 if-else 有什么区别？</button>
+      </div>
+    </section>
+    <footer>AI 学习助手 · 华东理工大学《计算机程序设计》课程专用</footer>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const form = $("question-form");
+    const input = $("question-input");
+    const answerArea = $("answer-area");
+    const askButton = $("ask-button");
+    const uploadButton = $("upload-button");
+    const fileInput = $("file-input");
+    const uploadStatus = $("upload-status");
+    const uploadMessage = $("upload-message");
+    const roundStatus = $("round-status");
+    const studentAnswerForm = $("student-answer-form");
+    const studentAnswerInput = $("student-answer-input");
+    const answerSubmitButton = $("answer-submit-button");
+    const giveUpButton = $("give-up-button");
+    const newSessionButton = $("new-session");
+
+    let uploaded = false;
+    let sessionId = null;
+    let currentRound = 0;
+    let sessionActive = false;
+
+    function setNotice(target, message, type = "") {
+      target.replaceChildren();
+      if (!message) return;
+      const div = document.createElement("div");
+      div.className = type ? `notice ${type}` : "notice";
+      div.textContent = message;
+      target.append(div);
     }
-  }
-  uploadButton.addEventListener("click", async () => {
-    const file = fileInput.files[0];
-    if (!file) { notice(uploadMessage, "请先选择一个 .pptx / .pdf / .json 文件。", "error"); return; }
-    const suffix = file.name.toLowerCase().slice(file.name.lastIndexOf("."));
-    if (![".pptx", ".pdf", ".json"].includes(suffix)) {
-      notice(uploadMessage, "文件格式不支持，只接受 .pptx / .pdf / .json（.json 为语音笔记转写文件）。", "error"); return;
+
+    function setBusy(button, busy, busyText, normalText) {
+      button.disabled = busy;
+      button.textContent = busy ? busyText : normalText;
     }
-    const body = new FormData(); body.append("file", file);
-    setBusy(uploadButton, true, "上传解析中…", "上传并建立索引");
-    notice(uploadMessage, "正在上传课件、解析页面并建立检索索引，请稍候…");
-    try {
-      const data = await requestJson("/upload", {method:"POST", body});
-      uploaded = true; sessionId = null; currentRound = 0;
-      uploadStatus.textContent = `已入库：${data.course || file.name} · ${data.chunks ?? data.pages ?? "完成"} 块`;
-      roundStatus.textContent = "当前轮次：尚未开始";
-      // 同名课件重复上传时后端会清掉旧索引，用 replaced 判断并显示后端给的 message
-      const replaced = Array.isArray(data.replaced) ? data.replaced : [];
-      if (replaced.length) {
-        notice(uploadMessage, data.message || `已覆盖同名课程的旧索引：${replaced.join("、")}`, "success");
-      } else {
-        notice(uploadMessage, `上传成功！课件：${data.course || file.name}；入库文本块：${data.chunks ?? "后端未返回"}。现在可以提问了。`, "success");
+
+    // 后端 API 地址：当前本地后端运行在 127.0.0.1:8000
+    const API_BASE = "http://127.0.0.1:8000";
+
+    async function requestJson(path, options = {}) {
+      const apiPath = path.startsWith("/") ? path : `/${path}`;
+      const response = await fetch(`${API_BASE}${apiPath}`, options);
+      let data;
+      try { data = await response.json(); }
+      catch { throw new Error(`服务器返回了无法识别的内容（HTTP ${response.status}）。请确认前后端服务已启动。`); }
+      if (!response.ok) {
+        const message = data.error || data.message || `请求失败（HTTP ${response.status}）`;
+        const error = new Error(message);
+        error.status = response.status;
+        throw error;
       }
-      answerArea.className = "answer empty";
-      answerArea.textContent = "课件已准备好，请输入你的第一个问题。";
-    } catch (err) {
-      uploaded = false; uploadStatus.textContent = "上传失败";
-      notice(uploadMessage, err.message, "error");
-    } finally { setBusy(uploadButton, false, "", "上传并建立索引"); }
-  });
+      return data;
+    }
 
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const question = input.value.trim();
-    if (!question) { input.focus(); return; }
-    if (!uploaded) { answerArea.className = "answer"; answerArea.textContent = "请先上传并成功解析一份 .pptx / .pdf / .json 文件，再开始提问。"; return; }
-    if (currentRound >= 3) { answerArea.className = "answer"; answerArea.textContent = "本次对话已完成 3 轮。点击「新建对话」后可以继续提问。"; return; }
-    setBusy(askButton, true, "思考中…", "提问 ↗");
-    answerArea.className = "answer";
-    answerArea.textContent = "正在检索课件并生成回答…";
-    try {
-      const payload = {question};
-      if (sessionId) payload.session_id = sessionId;
-      const data = await requestJson("/tutor", {
-        method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload)
+    function resetAnswer(message) {
+      answerArea.className = "answer empty";
+      answerArea.textContent = message;
+    }
+
+    function renderCitations(container, citations) {
+      if (!Array.isArray(citations) || citations.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "notice";
+        empty.textContent = "本次没有检索到可展示的课件引用。";
+        container.append(empty);
+        return;
+      }
+      const heading = document.createElement("div");
+      heading.style.cssText = "margin-top:14px;font-size:13px;font-weight:700";
+      heading.textContent = `参考课件（${citations.length}）`;
+      container.append(heading);
+
+      const list = document.createElement("div");
+      list.className = "citations";
+      citations.forEach((citation, index) => {
+        const details = document.createElement("details");
+        details.className = "citation";
+        const summary = document.createElement("summary");
+        summary.textContent = `${index + 1}. ${citation.label || `${citation.course || "课程课件"} · ${citation.slide_no == null ? "页码未知" : `第 ${citation.slide_no} 页`}`}`;
+        const body = document.createElement("div");
+        body.className = "citation-body";
+        body.textContent = citation.text || "后端未返回该引用的原文。";
+        details.append(summary, body);
+        list.append(details);
       });
-      sessionId = data.session_id || sessionId;
-      currentRound = Number(data.round_no || currentRound + 1);
-      roundStatus.textContent = `当前轮次：第 ${Math.min(currentRound, 3)}/3 轮`;
-      renderAnswer(data);
-    } catch (err) {
+      container.append(list);
+    }
+
+    function renderSocraticResponse(data) {
       answerArea.className = "answer";
       answerArea.replaceChildren();
-      const msg = document.createElement("div");
-      msg.className = "notice error"; msg.textContent = err.message;
-      answerArea.append(msg);
-    } finally { setBusy(askButton, false, "", currentRound >= 3 ? "已完成 3 轮" : "提问 ↗"); if (currentRound >= 3) askButton.disabled = true; }
-  });
 
-  function renderAnswer(data) {
-    answerArea.className = "answer";
-    answerArea.replaceChildren();
-    const title = document.createElement("div"); title.className = "answer-title";
-    const dot = document.createElement("span"); dot.className = "dot";
-    title.append(dot, document.createTextNode("学习助手回答"));
-    const paragraph = document.createElement("p"); paragraph.textContent = data.answer || "后端没有返回答案。";
-    const meta = document.createElement("div"); meta.className = "meta";
-    const round = document.createElement("span"); round.className = "pill"; round.textContent = `第 ${Math.min(currentRound, 3)}/3 轮`;
-    const source = document.createElement("span"); source.className = "pill";
-    source.textContent = data.source === "llm" ? "课程资料生成" : data.source === "extractive" ? "课件原文兜底" : "未检索到相关资料";
-    const elapsed = document.createElement("span"); elapsed.className = "pill";
-    if (Number.isFinite(Number(data.elapsed_ms))) elapsed.textContent = `耗时 ${data.elapsed_ms} ms`;
-    meta.append(round, source); if (elapsed.textContent) meta.append(elapsed);
-    answerArea.append(title, paragraph, meta);
+      const title = document.createElement("div");
+      title.className = "answer-title";
+      const dot = document.createElement("span");
+      dot.className = "dot";
+      const heading = document.createElement("span");
 
-    const citations = Array.isArray(data.citations) ? data.citations : [];
-    if (citations.length) {
-      const heading = document.createElement("div"); heading.style.cssText = "margin-top:18px;font-size:13px;font-weight:700";
-      heading.textContent = `参考课件（${citations.length}）`; answerArea.append(heading);
-      const list = document.createElement("div"); list.className = "citations";
-      citations.forEach((citation, index) => {
-        const details = document.createElement("details"); details.className = "citation";
-        const summary = document.createElement("summary"); summary.className = "citation-head";
-        const course = citation.course || "课程课件";
-        const page = citation.slide_no ?? "页码未知";
-        // label 由后端统一生成：课件是「第3章第18页」，语音笔记是「第3讲 04:20」
-        const ref = citation.label || `${course} · 第 ${page} 页`;
-        summary.textContent = `${index + 1}. ${ref}`;
-        const body = document.createElement("div"); body.className = "citation-body";
-        body.textContent = citation.text || "后端未返回该引用的原文。";
-        details.append(summary, body); list.append(details);
-      });
-      answerArea.append(list);
-    } else {
-      const empty = document.createElement("div"); empty.className = "notice";
-      empty.textContent = "本次没有检索到可展示的课件引用。可以尝试换一种问法。"; answerArea.append(empty);
+      const action = data.action || "ask";
+      if (action === "ask") {
+        heading.textContent = "学习助手向你提问";
+        title.append(dot, heading);
+        const prompt = document.createElement("p");
+        prompt.textContent = data.prompt || data.answer || "助手暂未返回追问内容。";
+        answerArea.append(title, prompt);
+        const meta = document.createElement("div");
+        meta.className = "meta";
+        const round = document.createElement("span");
+        round.className = "pill";
+        round.textContent = `第 ${Math.min(currentRound, 3)}/3 轮`;
+        meta.append(round);
+        if (data.level) {
+          const level = document.createElement("span");
+          level.className = "pill";
+          level.textContent = data.level;
+          meta.append(level);
+        }
+        meta.append(document.createElement("span"));
+        answerArea.append(meta);
+        studentAnswerForm.classList.remove("hidden");
+        studentAnswerInput.value = "";
+        studentAnswerInput.focus();
+        return;
+      }
+
+      studentAnswerForm.classList.add("hidden");
+      if (action === "reject") {
+        heading.textContent = "暂时无法围绕这份课程资料回答";
+        title.append(dot, heading);
+        const paragraph = document.createElement("p");
+        paragraph.textContent = data.answer || "这个问题可能超出了当前课程资料的范围。请换一个与《计算机程序设计》课程相关的问题。";
+        answerArea.append(title, paragraph);
+        renderCitations(answerArea, data.citations);
+        roundStatus.textContent = "当前问题未进入追问";
+        return;
+      }
+
+      heading.textContent = "本轮学习总结";
+      title.append(dot, heading);
+      answerArea.append(title);
+
+      const details = document.createElement("details");
+      details.className = "final-answer";
+      const summary = document.createElement("summary");
+      summary.textContent = "查看最终答案与课件引用（点击展开）";
+      const content = document.createElement("div");
+      content.className = "final-content";
+      const paragraph = document.createElement("p");
+      paragraph.textContent = data.answer || "后端没有返回最终总结。";
+      content.append(paragraph);
+      renderCitations(content, data.citations);
+      details.append(summary, content);
+      answerArea.append(details);
+
+      const meta = document.createElement("div");
+      meta.className = "meta";
+      const pill = document.createElement("span");
+      pill.className = "pill";
+      pill.textContent = `追问结束 · 第 ${Math.min(currentRound, 3)}/3 轮`;
+      meta.append(pill);
+      if (data.status === "dropped") {
+        const dropped = document.createElement("span");
+        dropped.className = "pill";
+        dropped.textContent = "主动结束";
+        meta.append(dropped);
+      }
+      answerArea.append(meta);
+      roundStatus.textContent = "当前对话已结束";
     }
-  }
 
-  $("new-session").addEventListener("click", () => {
-    sessionId = null; currentRound = 0;
-    roundStatus.textContent = "当前轮次：尚未开始";
-    askButton.disabled = false; askButton.textContent = "提问 ↗";
-    answerArea.className = "answer empty";
-    answerArea.textContent = uploaded ? "新对话已开始，请输入一个问题。" : "请先上传课件，再开始新对话。";
-    input.focus();
-  });
-  document.querySelectorAll(".example").forEach(button => button.addEventListener("click", () => {
-    input.value = button.dataset.question; input.focus();
-  }));
-  checkHealth();
-})();
-</script>
+    function lockQuestionInput(locked) {
+      input.disabled = locked;
+      askButton.disabled = locked;
+    }
+
+    async function submitTutor(payload) {
+      const data = await requestJson("/tutor", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "socratic", ...payload })
+      });
+      if (data.session_id) sessionId = data.session_id;
+      if (data.round_no != null) currentRound = Number(data.round_no);
+      roundStatus.textContent = data.action === "ask"
+        ? `当前轮次：第 ${Math.min(currentRound, 3)}/3 轮`
+        : `当前轮次：第 ${Math.min(currentRound, 3)}/3 轮`;
+      renderSocraticResponse(data);
+      if (data.action === "ask") {
+        sessionActive = true;
+        lockQuestionInput(true);
+      } else {
+        sessionActive = false;
+        lockQuestionInput(true);
+      }
+      return data;
+    }
+
+    uploadButton.addEventListener("click", async () => {
+      const file = fileInput.files[0];
+      if (!file) {
+        setNotice(uploadMessage, "请先选择一个 .pptx / .pdf / .json 文件。", "error");
+        return;
+      }
+      const suffix = file.name.toLowerCase().slice(file.name.lastIndexOf("."));
+      if (![".pptx", ".pdf", ".json"].includes(suffix)) {
+        setNotice(uploadMessage, "文件格式不支持，只接受 .pptx / .pdf / .json。", "error");
+        return;
+      }
+      const body = new FormData();
+      body.append("file", file);
+      setBusy(uploadButton, true, "上传解析中…", "上传并建立索引");
+      setNotice(uploadMessage, "正在上传课件、解析内容并建立检索索引，请稍候…");
+      try {
+        const data = await requestJson("/upload", { method: "POST", body });
+        uploaded = true;
+        sessionId = null;
+        currentRound = 0;
+        sessionActive = false;
+        lockQuestionInput(false);
+        studentAnswerForm.classList.add("hidden");
+        roundStatus.textContent = "当前轮次：尚未开始";
+        uploadStatus.textContent = `已入库：${data.course || file.name} · ${data.chunks ?? data.pages ?? "完成"} 块`;
+        const replaced = Array.isArray(data.replaced) ? data.replaced : [];
+        setNotice(uploadMessage, data.message || (replaced.length
+          ? `上传成功，已覆盖旧索引：${replaced.join("、")}`
+          : `上传成功！课件：${data.course || file.name}；入库文本块：${data.chunks ?? "后端未返回"}。`), "success");
+        resetAnswer("课件已准备好，请输入你的第一个问题。");
+      } catch (error) {
+        uploaded = false;
+        uploadStatus.textContent = "上传失败";
+        setNotice(uploadMessage, error.message, "error");
+      } finally {
+        setBusy(uploadButton, false, "", "上传并建立索引");
+      }
+    });
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const question = input.value.trim();
+      if (!question) { input.focus(); return; }
+      if (!uploaded) {
+        resetAnswer("请先上传并成功解析一份 .pptx / .pdf / .json 文件，再开始提问。");
+        return;
+      }
+      if (sessionActive) {
+        resetAnswer("当前追问尚未结束，请先回答助手的问题，或点击「新建对话」。");
+        return;
+      }
+      setBusy(askButton, true, "正在生成追问…", "开始追问 ↗");
+      answerArea.className = "answer";
+      answerArea.textContent = "正在检索课程资料并生成引导问题…";
+      try {
+        await submitTutor({ question });
+      } catch (error) {
+        answerArea.className = "answer";
+        answerArea.textContent = error.status === 409
+          ? "本次会话已经结束，请点击「新建对话」后重新提问。"
+          : `请求失败：${error.message}`;
+        sessionActive = false;
+        lockQuestionInput(false);
+      } finally {
+        setBusy(askButton, false, "", "开始追问 ↗");
+        if (sessionActive) lockQuestionInput(true);
+      }
+    });
+
+    studentAnswerForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const userAnswer = studentAnswerInput.value.trim();
+      if (!userAnswer) { studentAnswerInput.focus(); return; }
+      if (!sessionId) {
+        resetAnswer("当前没有有效的追问会话，请点击「新建对话」重新开始。");
+        return;
+      }
+      setBusy(answerSubmitButton, true, "正在分析…", "提交回答 ↗");
+      giveUpButton.disabled = true;
+      answerArea.className = "answer";
+      answerArea.textContent = "正在分析你的回答，并准备下一轮追问…";
+      try {
+        await submitTutor({ session_id: sessionId, user_answer: userAnswer });
+      } catch (error) {
+        answerArea.className = "answer";
+        answerArea.textContent = error.status === 409
+          ? "这次追问会话已经结束，请点击「新建对话」。"
+          : `提交失败：${error.message}`;
+        if (error.status === 409) {
+          sessionActive = false;
+          studentAnswerForm.classList.add("hidden");
+          lockQuestionInput(true);
+        }
+      } finally {
+        setBusy(answerSubmitButton, false, "", "提交回答 ↗");
+        giveUpButton.disabled = false;
+      }
+    });
+
+    giveUpButton.addEventListener("click", async () => {
+      if (!sessionId) return;
+      giveUpButton.disabled = true;
+      answerSubmitButton.disabled = true;
+      answerArea.className = "answer";
+      answerArea.textContent = "正在整理本次学习内容…";
+      try {
+        await submitTutor({ session_id: sessionId, action: "give_up" });
+        sessionActive = false;
+      } catch (error) {
+        answerArea.className = "answer";
+        answerArea.textContent = `暂时无法结束本次追问：${error.message}`;
+      } finally {
+        giveUpButton.disabled = false;
+        answerSubmitButton.disabled = false;
+      }
+    });
+
+    newSessionButton.addEventListener("click", () => {
+      sessionId = null;
+      currentRound = 0;
+      sessionActive = false;
+      lockQuestionInput(false);
+      studentAnswerForm.classList.add("hidden");
+      studentAnswerInput.value = "";
+      roundStatus.textContent = "当前轮次：尚未开始";
+      resetAnswer(uploaded ? "新对话已开始，请输入一个问题。" : "请先上传课件，再开始新对话。");
+      input.focus();
+    });
+
+    document.querySelectorAll(".example").forEach((button) => {
+      button.addEventListener("click", () => {
+        input.value = button.dataset.question;
+        input.focus();
+      });
+    });
+  </script>
 </body>
 </html>
