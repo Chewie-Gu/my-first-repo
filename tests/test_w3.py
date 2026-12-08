@@ -7,6 +7,7 @@
 """
 
 import os
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -294,6 +295,48 @@ class TestFinalAnswer(Base):
         self.assertIn("追问记录", captured["content"])
         self.assertIn("favg 是什么类型", captured["content"])
         self.assertIn("不知道", captured["content"])
+
+
+class TestMigration(unittest.TestCase):
+    """老库（v1.1）打开时必须自动补上 v1.2 的列，且原数据不丢。"""
+
+    def test_v11_db_gets_new_columns(self):
+        path = _TMP / "old_v11.db"
+        conn = sqlite3.connect(str(path))
+        conn.executescript("""
+            CREATE TABLE session (
+                session_id TEXT PRIMARY KEY, courseware_id INTEGER,
+                status TEXT NOT NULL DEFAULT 'active',
+                created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+            CREATE TABLE turn (
+                turn_id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT,
+                round_no INTEGER, chunk_id INTEGER, question TEXT,
+                user_answer TEXT, diagnosis TEXT, elapsed_ms INTEGER,
+                created_at TEXT);
+            CREATE TABLE chunk (
+                chunk_id INTEGER PRIMARY KEY AUTOINCREMENT, courseware_id INTEGER,
+                course TEXT, slide_no INTEGER, title TEXT, raw_text TEXT, tokenized TEXT);
+            INSERT INTO session(session_id, status, created_at, updated_at)
+                VALUES ('old-session', 'done', '2026-01-01', '2026-01-01');
+            INSERT INTO chunk(courseware_id, course, slide_no, raw_text, tokenized)
+                VALUES (1, '第3章', 1, '旧数据', '旧数据');
+        """)
+        conn.commit()
+        conn.close()
+
+        conn = db.init_db(str(path))
+        session_cols = {r["name"] for r in conn.execute("PRAGMA table_info(session)")}
+        turn_cols = {r["name"] for r in conn.execute("PRAGMA table_info(turn)")}
+        chunk_cols = {r["name"] for r in conn.execute("PRAGMA table_info(chunk)")}
+
+        self.assertTrue({"original_question", "level"} <= session_cols)
+        self.assertTrue({"level", "top_score", "coverage"} <= turn_cols)
+        self.assertTrue({"source_type", "start_ms"} <= chunk_cols)
+        # 老数据保留
+        self.assertEqual(conn.execute("SELECT COUNT(*) c FROM session").fetchone()["c"], 1)
+        self.assertEqual(conn.execute("SELECT COUNT(*) c FROM chunk").fetchone()["c"], 1)
+        conn.close()
+        path.unlink()
 
 
 if __name__ == "__main__":
