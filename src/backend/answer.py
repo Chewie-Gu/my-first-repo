@@ -289,7 +289,7 @@ def build_final_answer(question: str, hits: list[dict], meta: dict | None = None
             "请按系统要求给出最终解答。"
         )},
     ]
-    text = chat(messages)
+    text = chat(messages, max_tokens=800)   # 250–450 字中文，400 容易被截断
     if text:
         return {"answer": text, "citations": _citations(hits, meta), "source": "llm", "final": True}
     return _extractive_final(question, hits, meta, dialogue, diagnosis)

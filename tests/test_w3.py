@@ -275,8 +275,9 @@ class TestFinalAnswer(Base):
         hits = search(self.conn, self.Q, 3)
         captured = {}
 
-        def fake_chat(messages):
+        def fake_chat(messages, **kwargs):
             captured["content"] = messages[-1]["content"]
+            captured["max_tokens"] = kwargs.get("max_tokens")
             return "这是模型生成的完整解答（第3章第58页）。"
 
         dialogue = [

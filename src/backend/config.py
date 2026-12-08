@@ -24,6 +24,10 @@ LLM_API_BASE = os.getenv("LLM_API_BASE", "https://api.deepseek.com/v1")
 LLM_MODEL = os.getenv("LLM_MODEL", "deepseek-chat")
 LLM_API_KEY = os.getenv("LLM_API_KEY", "")
 
+# 部分网关的 qwen3 默认带「思考」，会把 max_tokens 全吃在 reasoning_content 上，
+# 导致 content 为空。默认关闭；换到不支持该参数的模型时置 0。
+LLM_DISABLE_THINKING = os.getenv("LLM_DISABLE_THINKING", "1").lower() not in ("0", "false", "no")
+
 # 默认用自写 BM25（W2 实测 17/23/29，优于 FTS5 的 15/21/28）
 DEFAULT_SCORER = os.getenv("SCORER", "my_bm25")
 TOP_K = int(os.getenv("TOP_K", "3"))
