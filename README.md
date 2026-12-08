@@ -115,6 +115,8 @@ python scripts/compare_scorers.py      # 输出 docs/BM25对比表.csv 里的数
 
 - 返回结构见 [docs/字段清单.md](docs/字段清单.md)，七步调用链见 [docs/调用链.md](docs/调用链.md)。
 - 没配 `LLM_API_KEY` 时 `/tutor` 走抽取式兜底（直接回最相关一段原文），照样能跑通全流程。
+- 配了模型后，最终答案走 `build_final_answer`（250–450 字，带追问记录）；qwen3 这类思考模型需
+  `LLM_DISABLE_THINKING=1`（默认已开），否则 tokens 全花在 `reasoning_content` 上、正文为空。
 - 默认排序用自写 BM25，可用 `{"scorer":"fts5"}` 切回基线，用于对比。
 
 ## 协作约定
