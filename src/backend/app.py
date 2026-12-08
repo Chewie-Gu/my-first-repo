@@ -21,7 +21,9 @@ sys.path.insert(0, str(ROOT / "src"))
 from flask import Flask, jsonify, request  # noqa: E402
 
 from backend import config, db, index, turn_log  # noqa: E402
-from backend.answer import REJECT_TEXT, build_answer, build_low_confidence  # noqa: E402
+from backend.answer import (  # noqa: E402
+    REJECT_TEXT, build_answer, build_final_answer, build_low_confidence,
+)
 from retrieval import diagnose, followup, relevance  # noqa: E402
 from retrieval.search import SCORERS, search  # noqa: E402
 
@@ -168,12 +170,16 @@ def _chunk_text(conn, chunk_id) -> str:
     return row["raw_text"] if row else ""
 
 
-def _final_answer(conn, question: str, scorer: str, top_k: int) -> tuple[dict, dict]:
-    """收敛时重新检索一次原问题，给结论 + 出处（不依赖上一轮的缓存）。"""
-    hits = search(conn, question, top_k=top_k, scorer=scorer)
+def _final_answer(conn, question: str, scorer: str, top_k: int,
+                   dialogue: list[dict] | None = None,
+                   diagnosis=None) -> tuple[dict, dict]:
+    """收敛时重新检索一次原问题，带着追问记录生成最终解答（不是罗列原文）。"""
+    # 收尾多取几页：最终答案要覆盖「区别 / 使用场景」，3 页经常不够
+    final_top_k = min(max(top_k, 5), 10)
+    hits = search(conn, question, top_k=final_top_k, scorer=scorer)
     meta = index.chunk_meta(conn, [h["chunk_id"] for h in hits])
-    result = build_answer(question, hits, meta) if hits else {
-        "answer": REJECT_TEXT, "citations": [], "source": "reject"}
+    result = (build_final_answer(question, hits, meta, dialogue, diagnosis) if hits
+              else {"answer": REJECT_TEXT, "citations": [], "source": "reject"})
     return result, {"hits": hits, "meta": meta}
 
 
@@ -209,7 +215,10 @@ def _socratic(payload: dict):
 
             if action == "give_up":
                 turn_log.set_session(conn, session_id, status="dropped")
-                result, _ = _final_answer(conn, original, scorer, top_k)
+                result, _ = _final_answer(
+                    conn, original, scorer, top_k,
+                    turn_log.list_turns(conn, session_id), last["diagnosis"],
+                )
                 conn.close()
                 return jsonify({"ok": True, "mode": "socratic", "action": "conclude",
                                 "session_id": session_id, "round_no": round_no,
@@ -231,7 +240,10 @@ def _socratic(payload: dict):
             # 答对不等于结束：命中就再深一层（L1→L2→L3），第 3 轮才收敛给结论
             if round_no >= MAX_SOCRATIC_ROUNDS:
                 turn_log.set_session(conn, session_id, status="done")
-                result, _ = _final_answer(conn, original, scorer, top_k)
+                result, _ = _final_answer(
+                    conn, original, scorer, top_k,
+                    turn_log.list_turns(conn, session_id), diag,
+                )
                 conn.close()
                 return jsonify({"ok": True, "mode": "socratic", "action": "conclude",
                                 "session_id": session_id, "round_no": round_no,
@@ -240,7 +252,10 @@ def _socratic(payload: dict):
             nxt = followup.next_prompt(original, round_no + 1, diag)
             if nxt is None:
                 turn_log.set_session(conn, session_id, status="done")
-                result, _ = _final_answer(conn, original, scorer, top_k)
+                result, _ = _final_answer(
+                    conn, original, scorer, top_k,
+                    turn_log.list_turns(conn, session_id), diag,
+                )
                 conn.close()
                 return jsonify({"ok": True, "mode": "socratic", "action": "conclude",
                                 "session_id": session_id, "round_no": round_no,

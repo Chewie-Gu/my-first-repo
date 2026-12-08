@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -229,6 +230,69 @@ class TestSocraticApi(Base):
         resp = self.client.post("/tutor", json={"mode": "socratic", "session_id": sid,
                                                "user_answer": "再答一次"})
         self.assertEqual(resp.status_code, 409)
+
+
+class TestFinalAnswer(Base):
+    """W3 缺陷回归：放弃 / 三轮结束时，必须真正回答最初的问题。"""
+
+    Q = "两个整数相除为什么结果丢了小数"
+
+    def _post(self, payload):
+        resp = self.client.post("/tutor", json=payload)
+        self.assertEqual(resp.status_code, 200, resp.get_data(as_text=True))
+        return resp.get_json()
+
+    def _assert_final(self, data):
+        self.assertEqual(data["action"], "conclude")
+        self.assertTrue(data.get("final"))
+        answer = data["answer"]
+        self.assertIn(self.Q, answer)          # 不再是「罗列知识点」，先复述原始问题
+        self.assertIn("【直接回答】", answer)
+        self.assertIn("【小结】", answer)
+        self.assertGreaterEqual(len(data["citations"]), 1)
+
+    def test_three_round_final_answers_question(self):
+        first = self._post({"mode": "socratic", "question": self.Q})
+        sid = first["session_id"]
+        data = first
+        for _ in range(3):
+            data = self._post({"mode": "socratic", "session_id": sid,
+                               "user_answer": "不知道"})
+        self._assert_final(data)
+        self.assertIn("【你卡在哪】", data["answer"])
+
+    def test_give_up_final_answers_question(self):
+        first = self._post({"mode": "socratic", "question": self.Q})
+        data = self._post({"mode": "socratic", "session_id": first["session_id"],
+                           "action": "give_up"})
+        self._assert_final(data)
+        self.assertEqual(data["status"], "dropped")
+
+    def test_llm_prompt_carries_dialogue(self):
+        from backend import answer as answer_mod
+        from retrieval.search import search
+
+        hits = search(self.conn, self.Q, 3)
+        captured = {}
+
+        def fake_chat(messages):
+            captured["content"] = messages[-1]["content"]
+            return "这是模型生成的完整解答（第3章第58页）。"
+
+        dialogue = [
+            {"round_no": 1, "question": "favg 是什么类型？", "user_answer": "float",
+             "diagnosis": "命中"},
+            {"round_no": 2, "question": "两个 int 相除结果是什么类型？",
+             "user_answer": "不知道", "diagnosis": "未答"},
+        ]
+        with patch("backend.answer.chat", side_effect=fake_chat):
+            result = answer_mod.build_final_answer(self.Q, hits, None, dialogue, "未答")
+
+        self.assertEqual(result["source"], "llm")
+        self.assertIn(self.Q, captured["content"])
+        self.assertIn("追问记录", captured["content"])
+        self.assertIn("favg 是什么类型", captured["content"])
+        self.assertIn("不知道", captured["content"])
 
 
 if __name__ == "__main__":
