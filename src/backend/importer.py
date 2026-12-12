@@ -46,9 +46,12 @@ def _load(path: Path) -> dict:
 
 
 def _segments(data: dict) -> list[dict]:
+    # 兼容语音笔记组当前导出的 timestamps 字段（与契约里的 segments 等价，只加不改）
     raw = data.get("segments")
+    if raw is None:
+        raw = data.get("timestamps")
     if not isinstance(raw, list) or not raw:
-        raise VoiceNoteError("segments 缺失或为空，至少要有一段转写")
+        raise VoiceNoteError("segments（或 timestamps）缺失或为空，至少要有一段转写")
     segs = []
     for i, seg in enumerate(raw, 1):
         if not isinstance(seg, dict):
