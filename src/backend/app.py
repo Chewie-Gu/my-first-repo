@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from flask import Flask, jsonify, request  # noqa: E402
 
-from backend import config, db, index, turn_log  # noqa: E402
+from backend import config, db, importer, index, turn_log  # noqa: E402
 from backend.answer import (  # noqa: E402
     REJECT_TEXT, build_answer, build_final_answer, build_low_confidence,
 )
@@ -322,6 +322,84 @@ def session_detail(session_id: str):
     turns = turn_log.list_turns(conn, session_id)
     conn.close()
     return jsonify({"ok": True, "session_id": session_id, "turns": turns})
+
+
+# ── 外部协作接口：给语音笔记组用，与前端接口隔离，不写 turn 表（不污染评测数据） ──
+
+def _external_denied():
+    """配了 token 就必须带 X-API-Token；没配 token 只允许本机调用。"""
+    if config.EXTERNAL_API_TOKEN:
+        if request.headers.get("X-API-Token") != config.EXTERNAL_API_TOKEN:
+            return jsonify({"ok": False, "error": "X-API-Token 缺失或不正确"}), 401
+        return None
+    if request.remote_addr not in ("127.0.0.1", "::1"):
+        return jsonify({
+            "ok": False,
+            "error": "服务端未配置 EXTERNAL_API_TOKEN，目前只允许本机调用",
+        }), 403
+    return None
+
+
+@app.post("/external/import")
+def external_import():
+    """接收一讲转写（契约 segments 或 timestamps 均可），入库供检索与追问。"""
+    denied = _external_denied()
+    if denied:
+        return denied
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"ok": False, "error": "请求体必须是 JSON 对象"}), 400
+    if len(request.get_data()) > 5 * 1024 * 1024:
+        return jsonify({"ok": False, "error": "单讲转写不超过 5MB"}), 413
+
+    try:
+        pages = importer.parse_voice_note_data(data)
+    except importer.VoiceNoteError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+
+    conn = _conn()
+    try:
+        info = index.index_pages(conn, pages, f"{data.get('lecture_id') or 'voice'}.json")
+    except Exception as exc:
+        conn.close()
+        return jsonify({"ok": False, "error": f"入库失败：{exc}"}), 400
+    conn.close()
+
+    payload = {"ok": True, **info}
+    if info["replaced"]:
+        payload["message"] = f"已覆盖同名讲次：{'、'.join(info['replaced'])}"
+    return jsonify(payload)
+
+
+@app.post("/external/ask")
+def external_ask():
+    """给外部系统一次一问一答，返回带页码/时间戳的引用；不落 turn 表。"""
+    denied = _external_denied()
+    if denied:
+        return denied
+    payload = request.get_json(silent=True) or {}
+    question = (payload.get("question") or "").strip()
+    if not question:
+        return jsonify({"ok": False, "error": "缺少 question"}), 400
+    top_k = min(max(int(payload.get("top_k") or config.TOP_K), 1), 10)
+
+    conn = _conn()
+    try:
+        hits = search(conn, question, top_k=top_k, scorer=config.DEFAULT_SCORER)
+        if not hits:
+            result = {"answer": REJECT_TEXT, "citations": [], "source": "reject"}
+        else:
+            meta = index.chunk_meta(conn, [h["chunk_id"] for h in hits])
+            verdict = relevance.assess(conn, question, hits)
+            if verdict["low"]:
+                result = build_low_confidence(hits, meta, verdict["reason"])
+            else:
+                result = build_answer(question, hits, meta)
+    except Exception as exc:
+        conn.close()
+        return jsonify({"ok": False, "error": f"服务异常：{exc}"}), 500
+    conn.close()
+    return jsonify({"ok": True, **result})
 
 
 if __name__ == "__main__":

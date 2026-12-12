@@ -8,8 +8,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "scripts"))
 
 from backend.importer import VoiceNoteError, parse_voice_note  # noqa: E402
+from voice_note_convert import convert  # noqa: E402
 
 
 def write(tmp: Path, data: dict) -> Path:
@@ -56,6 +58,45 @@ class TestVoiceNote(unittest.TestCase):
     def test_empty_segments_rejected(self):
         with self.assertRaises(VoiceNoteError):
             parse_voice_note(write(self.tmp, {"title": "L03", "segments": []}))
+
+
+class TestConverter(unittest.TestCase):
+    """上游给 SRT / Markdown 也能转成契约 JSON。"""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="convert_"))
+
+    def test_srt_to_contract(self):
+        srt = """1
+00:00:00,500 --> 00:00:01,500
+变量是什么
+
+2
+00:00:01,500 --> 00:00:06,000
+变量是程序运行中可以改变的量
+"""
+        src = self.tmp / "L03.srt"
+        src.write_text(srt, encoding="utf-8")
+        data = convert(src, "第3讲 数据类型", "L03")
+        self.assertEqual(data["lecture_id"], "L03")
+        self.assertEqual(data["title"], "第3讲 数据类型")
+        # 0.5–1.5 秒的碎段被合并到下一段
+        self.assertEqual(len(data["segments"]), 1)
+        self.assertEqual(data["segments"][0]["start"], 0)
+        self.assertEqual(data["segments"][0]["end"], 6)
+        self.assertIsInstance(data["segments"][0]["start"], int)
+
+    def test_markdown_timestamp_lines(self):
+        md = """# 笔记
+- 0.82s - 7.82s：我们来算一下
+- 7.82s - 14.82s：这是第二句
+"""
+        src = self.tmp / "note.md"
+        src.write_text(md, encoding="utf-8")
+        data = convert(src, None, None)
+        self.assertEqual(len(data["segments"]), 2)
+        self.assertEqual(data["segments"][0]["start"], 1)
+        self.assertEqual(data["segments"][1]["start"], 8)
 
 
 if __name__ == "__main__":

@@ -51,9 +51,14 @@ def index_file(conn: sqlite3.Connection, path: str | Path) -> dict:
     """
     path = Path(path)
     pages = parse_voice_note(path) if path.suffix.lower() == ".json" else parse_any(path)
+    return index_pages(conn, pages, path.name)
+
+
+def index_pages(conn: sqlite3.Connection, pages: list[dict], filename: str) -> dict:
+    """把页列表入库并返回统计；文件上传与外部接口共用这一处，保证口径一致。"""
     if not pages:
         raise ValueError(
-            f"{path.name} 没有可入库的文本页"
+            f"{filename} 没有可入库的文本页"
             "（扫描件/纯图片 PDF 没有文本层，需要先做 OCR；课件请用可复制文字的导出格式）"
         )
 
@@ -69,7 +74,7 @@ def index_file(conn: sqlite3.Connection, path: str | Path) -> dict:
     cur = conn.execute(
         "INSERT INTO courseware (course_id, filename, page_count, chunk_count, uploaded_at)"
         " VALUES (?, ?, ?, ?, ?)",
-        (course_id, path.name, len(pages), len(pages), _now()),
+        (course_id, filename, len(pages), len(pages), _now()),
     )
     courseware_id = cur.lastrowid
 
@@ -98,7 +103,7 @@ def index_file(conn: sqlite3.Connection, path: str | Path) -> dict:
 
     return {
         "course": course,
-        "filename": path.name,
+        "filename": filename,
         "pages": len(pages),
         "chunks": len(fts_rows),
         "source_type": pages[0].get("source_type", "slide"),

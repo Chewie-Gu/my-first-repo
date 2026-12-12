@@ -28,6 +28,9 @@ LLM_API_KEY = os.getenv("LLM_API_KEY", "")
 # 导致 content 为空。默认关闭；换到不支持该参数的模型时置 0。
 LLM_DISABLE_THINKING = os.getenv("LLM_DISABLE_THINKING", "1").lower() not in ("0", "false", "no")
 
+# 外部协作接口（语音笔记组）的访问令牌；不配置时只允许本机 127.0.0.1 调用
+EXTERNAL_API_TOKEN = os.getenv("EXTERNAL_API_TOKEN", "")
+
 # 默认用自写 BM25（W2 实测 17/23/29，优于 FTS5 的 15/21/28）
 DEFAULT_SCORER = os.getenv("SCORER", "my_bm25")
 TOP_K = int(os.getenv("TOP_K", "3"))

@@ -95,10 +95,10 @@ def _merge(segments: list[dict]) -> list[dict]:
     return blocks
 
 
-def parse_voice_note(path: str | Path) -> list[dict]:
-    """解析一讲语音笔记，返回与 parser.parse_any 同构的页列表。"""
-    path = Path(path)
-    data = _load(path)
+def parse_voice_note_data(data: dict) -> list[dict]:
+    """直接吃 JSON 对象（外部接口用）；字段校验与 parse_voice_note 完全一致。"""
+    if not isinstance(data, dict):
+        raise VoiceNoteError("顶层必须是对象（含 title / segments 或 timestamps）")
 
     title = str(data.get("title") or "").strip()
     if not title:
@@ -118,6 +118,11 @@ def parse_voice_note(path: str | Path) -> list[dict]:
         }
         for i, b in enumerate(blocks, 1)
     ]
+
+
+def parse_voice_note(path: str | Path) -> list[dict]:
+    """解析一讲语音笔记（文件），返回与 parser.parse_any 同构的页列表。"""
+    return parse_voice_note_data(_load(Path(path)))
 
 
 if __name__ == "__main__":

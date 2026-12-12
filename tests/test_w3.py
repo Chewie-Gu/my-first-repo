@@ -21,7 +21,7 @@ _TMP = Path(tempfile.mkdtemp(prefix="w3_test_"))
 os.environ["DB_PATH"] = str(_TMP / "course.db")
 os.environ["LLM_API_KEY"] = ""
 
-from backend import db, turn_log  # noqa: E402
+from backend import config, db, turn_log  # noqa: E402
 from backend.app import app  # noqa: E402
 from retrieval import diagnose, followup, relevance  # noqa: E402
 from retrieval.search import add_chunks  # noqa: E402
@@ -337,6 +337,44 @@ class TestMigration(unittest.TestCase):
         self.assertEqual(conn.execute("SELECT COUNT(*) c FROM chunk").fetchone()["c"], 1)
         conn.close()
         path.unlink()
+
+
+class TestExternalApi(Base):
+    """给语音笔记组的 /external/*：导入转写、问一句，且支持 token。"""
+
+    def test_import_timestamps_and_ask(self):
+        data = {
+            "title": "第9讲 测试音频",
+            "timestamps": [{"start": 0.4, "end": 8, "text": "指针变量存放的是地址" * 12}],
+        }
+        imported = self.client.post("/external/import", json=data)
+        self.assertEqual(imported.status_code, 200, imported.get_data(as_text=True))
+        info = imported.get_json()
+        self.assertGreaterEqual(info["chunks"], 1)
+        self.assertEqual(info["source_type"], "audio")
+
+        asked = self.client.post("/external/ask", json={"question": "指针变量里存的是什么"})
+        self.assertEqual(asked.status_code, 200)
+        body = asked.get_json()
+        self.assertTrue(body["citations"])
+        self.assertTrue(body["answer"])
+
+    def test_token_required_when_configured(self):
+        old = config.EXTERNAL_API_TOKEN
+        config.EXTERNAL_API_TOKEN = "secret"
+        try:
+            denied = self.client.post("/external/ask", json={"question": "指针是什么"})
+            self.assertEqual(denied.status_code, 401)
+
+            allowed = self.client.post("/external/ask", headers={"X-API-Token": "secret"},
+                                       json={"question": "指针变量里存的是什么"})
+            self.assertEqual(allowed.status_code, 200)
+        finally:
+            config.EXTERNAL_API_TOKEN = old
+
+    def test_bad_import_rejected(self):
+        resp = self.client.post("/external/import", json={"title": "没有分段"})
+        self.assertEqual(resp.status_code, 400)
 
 
 if __name__ == "__main__":
