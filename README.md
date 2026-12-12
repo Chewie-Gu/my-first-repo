@@ -144,7 +144,13 @@ python src/backend/app.py            # 终端 1，8000
 python -m http.server 8080           # 终端 2，静态页
 ```
 
-演示前检查 `http://127.0.0.1:8000/health` 三项：`schema=v1.2`、`counts.chunks=264`、`llm_ready`（无 Key 为 false 属正常）。
+演示前检查 `http://127.0.0.1:8000/health` 三项：`schema=v1.2`、`counts.chunks=264`、`llm_ready`（无 Key 为 false 属正常）。也可以直接跑自检：
+
+```powershell
+python scripts/check_setup.py
+```
+
+它会逐项检查 `.env`、LLM、语音 JSON 兼容性、数据库块数、端口占用，并给出修复命令。
 
 离线演示：不配 Key 时所有答案走「课件原文兜底」，流程完整、引用正常，只是答案不是模型改写的；报告里要注明这一点。
 
