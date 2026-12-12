@@ -119,6 +119,46 @@ python scripts/compare_scorers.py      # 输出 docs/BM25对比表.csv 里的数
   `LLM_DISABLE_THINKING=1`（默认已开），否则 tokens 全花在 `reasoning_content` 上、正文为空。
 - 默认排序用自写 BM25，可用 `{"scorer":"fts5"}` 切回基线，用于对比。
 
+## 部署与复现（W4）
+
+从一台干净的机器到可演示，按顺序执行：
+
+```powershell
+# 1. 环境
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
+
+# 2. 配置（没有 Key 也能跑，答案走抽取式兜底）
+Copy-Item .env.example .env
+#   按需填：LLM_API_KEY / LLM_API_BASE / LLM_MODEL / EXTERNAL_API_TOKEN
+
+# 3. 清库 + 预置 5 份课件（264 块）
+python scripts/init_db.py --reset --index testPPT
+
+# 4. 自测（31 条）
+python -m unittest discover -s tests
+
+# 5. 起服务
+python src/backend/app.py            # 终端 1，8000
+python -m http.server 8080           # 终端 2，静态页
+```
+
+演示前检查 `http://127.0.0.1:8000/health` 三项：`schema=v1.2`、`counts.chunks=264`、`llm_ready`（无 Key 为 false 属正常）。
+
+离线演示：不配 Key 时所有答案走「课件原文兜底」，流程完整、引用正常，只是答案不是模型改写的；报告里要注明这一点。
+
+外部协作接口（语音笔记组）默认只允许本机调用；要跨机器访问时在 `.env` 设 `EXTERNAL_API_TOKEN`，对方请求带 `X-API-Token` 头。
+
+干净的机器常见问题：
+
+| 现象 | 原因 / 处理 |
+|---|---|
+| `Address already in use` | 端口被占，`Get-NetTCPConnection -LocalPort 8000` 查 PID 后 `Stop-Process` |
+| `LLM 已配置：False` | `.env` 不在仓库根目录，或 Key 还是占位文字 |
+| 答案来源「课件原文兜底」 | 模型调用失败，看后端终端 `[llm] 调用失败（…401/404）` |
+| `sqlite3.OperationalError: database is locked` | 两个后端同时写库，关掉多余进程；代码已设 5 秒 busy_timeout |
+
 ## 协作约定
 
 - 不直接推 `main`：每个人建自己的分支（如 `feat/retrieval-fts5`），推上去开 PR，由另一人 review 后再合并。
