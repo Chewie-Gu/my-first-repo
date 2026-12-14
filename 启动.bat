@@ -4,6 +4,16 @@ setlocal enabledelayedexpansion
 title AI 学习助手（追问式）· 启动器
 cd /d "%~dp0"
 
+if not exist "src\backend\app.py" (
+    echo [错误] 没有找到程序文件 src\backend\app.py。
+    echo.
+    echo        本文件必须放在项目根目录（和 src、data、requirements.txt 同一层）才能运行。
+    echo        如果你只收到了这一个 .bat，需要向对方索要整个项目文件夹或压缩包。
+    echo.
+    pause
+    exit /b 1
+)
+
 echo ============================================
 echo    AI 学习助手（追问式）· 一键启动
 echo ============================================
